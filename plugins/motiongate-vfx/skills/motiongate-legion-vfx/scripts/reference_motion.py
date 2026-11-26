@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Legion VFX v2 compositor: typed timelines, depth layers and large captions."""
+import argparse,json,math,subprocess
+from pathlib import Path
+from PIL import Image,ImageDraw,ImageFilter
+from render import Layout,probe
+from effects import Motion,EFFECT_TYPES
+from caption_layout import write_srt
+
+HERE=Path(__file__).resolve().parents[1]
+
+def load_timeline(path):
+    data=json.loads(Path(path).read_text());root=Path(path).resolve().parent
+    if isinstance(data,list):return data,{},root
+    if not isinstance(data,dict) or not isinstance(data.get('effects'),list):raise ValueError('Timeline must be an effect array or an object with effects')
+    assets=Path(data.get('asset_root','.'));assets=assets if assets.is_absolute() else root/assets
+    return data['effects'],data,assets.resolve()
+
+def validate(effects,duration):
+    for e in effects:
+        if e.get('type') not in EFFECT_TYPES:raise ValueError(f"Unknown VFX type {e.get('type')}")
+        if not 0<=e['start']<e['end']<=duration+.02:raise ValueError(f'Effect outside source: {e}')
+        if e.get('type')=='orbit' and not e.get('cards'):raise ValueError('Orbit needs explicit semantic cards')
+        if e.get('track') and any(b['time']<=a['time'] for a,b in zip(e['track'],e['track'][1:])):raise ValueError('Track times must be strictly increasing')
+
+def demo_stage(w,h,t,brand,label=None):
+    img=Image.new('RGB',(w,h),'#14171e');d=ImageDraw.Draw(img);s=w/1080
+    if label:
+        brand.text(d,(540,145),label.upper(),58,'#fff9ed','mt',990)
+        brand.text(d,(540,225),'ДЕМОНСТРАЦИОННЫЙ СТЕНД',24,'#82c7c4','mt',950)
+    d.line((70*s,285*s,w-70*s,285*s),fill='#2b3543',width=max(1,round(s)))
+    # Abstract branded object, explicitly a graphic demo rather than filmed person.
+    layer=Image.new('RGBA',(w,h));mask=Image.new('L',(w,h));ld,md=ImageDraw.Draw(layer),ImageDraw.Draw(mask)
+    cy=530+12*math.sin(t*.45);x,y,size=400,cy-140,280
+    ld.rounded_rectangle((x*s,y*s,(x+size)*s,(y+size)*s),radius=40*s,fill='#252d39',outline='#586577',width=max(1,round(2*s)));md.rounded_rectangle((x*s,y*s,(x+size)*s,(y+size)*s),radius=40*s,fill=255)
+    brand.mark(layer,x+45,y+45,size-90);img=Image.alpha_composite(img.convert('RGBA'),layer).convert('RGB')
+    return img,mask
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--input');p.add_argument('--mask');p.add_argument('--captions');p.add_argument('--timeline',required=True);p.add_argument('--output',required=True);p.add_argument('--width',type=int,default=1080);p.add_argument('--fps',type=int,default=30);p.add_argument('--limit',type=float);p.add_argument('--start',type=float,default=0);p.add_argument('--still',type=float);p.add_argument('--config');p.add_argument('--assets');p.add_argument('--caption-style',choices=['editorial','punch','glass']);p.add_argument('--caption-size',type=int);p.add_argument('--demo',action='store_true');p.add_argument('--audit');p.add_argument('--srt-out');a=p.parse_args()
+    if a.width<=0 or a.width%2 or a.fps<=0:raise ValueError('Use positive even width and positive FPS')
+    effects,data,asset_root=load_timeline(a.timeline);cfg=data.get('style',{})
+    if a.config:cfg={**cfg,**json.loads(Path(a.config).read_text())}
+    caption_cfg=dict(cfg.get('captions',{}))
+    if a.caption_style:caption_cfg['style']=a.caption_style
+    if a.caption_size:caption_cfg['size']=a.caption_size
+    captions=json.loads(Path(a.captions).read_text()) if a.captions else []
+    if a.demo:duration=max(e['end'] for e in effects);w,h=a.width,round(a.width*16/9)
+    else:
+        if not a.input or not a.mask:raise ValueError('Filmed source requires --input and a per-frame --mask; --demo is only for a nonpersonal graphic stage')
+        meta=probe(a.input);v=next(s for s in meta['streams'] if s['codec_type']=='video');duration=float(meta['format']['duration']);w=a.width;h=round(w*v['height']/v['width']/2)*2
+    if abs(h/w-16/9)>.015:raise ValueError('Default layout requires 9:16 footage; redesign the layout for other aspect ratios')
+    validate(effects,duration);start=a.still if a.still is not None else a.start
+    if not 0<=start<duration:raise ValueError('Start outside source')
+    count=1 if a.still is not None else round(min(duration-start,a.limit or duration)*a.fps)
+    font=str(HERE/'assets/ubuntu-700.ttf');cap=Layout(w,h,captions,[],font,caption_cfg);motion=Motion(w,h,font,[]);motion.configure(cfg,a.assets or asset_root)
+    audit={'width':w,'height':h,'fps':a.fps,'frames':count,'caption_layout':[],'mask_mode':'graphic demo' if a.demo else 'provided per-frame matte','effects':[e['type'] for e in effects]}
+    for c in captions:
+        l=cap.caption_renderer.layout(c);audit['caption_layout'].append(dict(text=c['text'],start=c['start'],font_size=l['font_size'],lines=len(l['lines']),bounds=l['bounds'],display_lines=[' '.join(c['words'][j]['text'] for j in line['indices']) for line in l['lines']],review=l['overflow_below_min']))
+    if a.srt_out:write_srt(a.srt_out,captions,cap.caption_renderer)
+    out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
+    def decoder(file,pix):return subprocess.Popen(['ffmpeg','-v','error','-ss',str(start),'-i',file,'-an','-vf',f'scale={w}:{h},fps={a.fps}','-frames:v',str(count),'-f','rawvideo','-pix_fmt',pix,'pipe:1'],stdout=subprocess.PIPE)
+    source=masks=enc=None
+    if not a.demo:source=decoder(a.input,'rgb24');masks=decoder(a.mask,'gray')
+    if a.still is None:
+        cmd=['ffmpeg','-y','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-r',str(a.fps),'-i','pipe:0']
+        if not a.demo:cmd+=['-ss',str(start),'-i',a.input,'-map','0:v','-map','1:a?','-c:a','aac']
+        cmd+=['-c:v','libx264','-crf','18','-preset','fast','-pix_fmt','yuv420p','-t',str(count/a.fps),'-movflags','+faststart',str(out)];enc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
+    try:
+        for i in range(count):
+            t=start+i/a.fps
+            if a.demo:original,mask=demo_stage(w,h,t,cap,next((e['type'] for e in effects if e['start']<=t<e['end']),''))
+            else:
+                raw=source.stdout.read(w*h*3);rawmask=masks.stdout.read(w*h)
+                if len(raw)!=w*h*3 or len(rawmask)!=w*h:raise RuntimeError(f'Source/matte EOF at frame {i}/{count}')
+                original=Image.frombytes('RGB',(w,h),raw);mask=Image.frombytes('L',(w,h),rawmask)
+            active=sorted((e for e in effects if e['start']<=t<e['end']),key=lambda e:e.get('z_index',0));back=front=None
+            for e in active:
+                b,f=motion.layers(original,e,t);back=b if back is None else Image.alpha_composite(back,b);front=f if front is None else Image.alpha_composite(front,f)
+            img=original
+            if back is not None:
+                img=Image.alpha_composite(img.convert('RGBA'),back).convert('RGB');img=Image.composite(original,img,mask)
+            if front is not None:img=Image.alpha_composite(img.convert('RGBA'),front).convert('RGB')
+            img=cap.draw(img,t)
+            if a.still is not None:img.save(out)
+            else:enc.stdin.write(img.tobytes())
+            if i%150==0:print(f'{i}/{count}',flush=True)
+        if source:source.stdout.close();masks.stdout.close()
+        if enc:enc.stdin.close()
+        for proc in [source,masks,enc]:
+            if proc and proc.wait()!=0:raise RuntimeError('FFmpeg failed')
+    except BaseException:
+        for proc in [source,masks,enc]:
+            if proc and proc.poll() is None:proc.kill();proc.wait()
+        raise
+    if a.audit:Path(a.audit).write_text(json.dumps(audit,ensure_ascii=False,indent=2)+'\n')
+    print(json.dumps({'output':str(out),'frames':count,'seconds':count/a.fps,'caption_review':sum(c['review'] for c in audit['caption_layout'])},ensure_ascii=False))
+
+if __name__=='__main__':main()

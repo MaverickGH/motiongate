@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Caps Subtitles"
+  short_description: "Legion video effects: Caps Subtitles"
+  default_prompt: "Use $motiongate-caps-subtitles to create or review a source-led Legion video edit with readable graphics."

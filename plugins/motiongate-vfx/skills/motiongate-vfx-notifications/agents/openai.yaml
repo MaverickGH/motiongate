@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Notifications"
+  short_description: "Legion video effects: Vfx Notifications"
+  default_prompt: "Use $motiongate-vfx-notifications to create or review a source-led Legion video edit with readable graphics."

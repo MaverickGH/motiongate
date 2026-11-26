@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Glass"
+  short_description: "Legion video effects: Vfx Glass"
+  default_prompt: "Use $motiongate-vfx-glass to create or review a source-led Legion video edit with readable graphics."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Orbit"
+  short_description: "Legion video effects: Vfx Orbit"
+  default_prompt: "Use $motiongate-vfx-orbit to create or review a source-led Legion video edit with readable graphics."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Diagrams"
+  short_description: "Legion video effects: Vfx Diagrams"
+  default_prompt: "Use $motiongate-vfx-diagrams to create or review a source-led Legion video edit with readable graphics."

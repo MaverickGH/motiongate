@@ -1,0 +1,34 @@
+# MotionGate · Legion VFX Suite 2.0
+
+17 скиллов: режиссура, подбор исходных материалов, крупные CAPS-субтитры, общий исполняемый backend и 13 семейств графики. Backend поддерживает 16 типов эффектов: glass, orbit, spotlight, panel, timeline, cta, kinetic, callout, transition, terminal, metrics, comparison, browser, diagram, notifications, focus.
+
+Для технических роликов приоритет — настоящий интерфейс, код, оригинальные записи и данные, авторские векторные схемы. Сгенерированный арт необязателен; он не служит доказательством и не подставляется автоматически. Старые иллюстрации story-art относятся к отдельному сюжету о мошенничестве. В новом демонстрационном таймлайне они не используются.
+
+Скопируйте папки skills/ в ~/.codex/skills/ для Codex или .claude/skills/ для Claude Code. Основной вход: $motiongate-vfx. commands/vfx.md можно установить как .claude/commands/vfx.md. Не удаляйте собственные ресурсы при обновлении.
+
+Python 3.12, FFmpeg и ffprobe должны быть доступны. Установка из корня пакета:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python skills/motiongate-caps-subtitles/scripts/captions.py transcript.json captions --font skills/motiongate-legion-vfx/assets/ubuntu-700.ttf
+python skills/motiongate-legion-vfx/scripts/reference_motion.py --input source.mp4 --mask person-mask.mkv --captions captions.json --timeline timeline.json --limit 8 --output preview.mp4 --audit audit.json --srt-out composed.srt
+```
+
+Маска person-mask.mkv должна соответствовать исходному видео; её создание описано в skills/motiongate-legion-vfx/SKILL.md. Модель сегментации загружается отдельно. Расшифровка — Whisper.cpp JSON с word-level segments; названия проверяются по аудио и источникам. Для защищённых фраз есть --terms terms.json.
+
+Субтитры: цель96px при ширине1080, минимум84px, максимум две строки, перенос по измеренной ширине, целевые группы2–3слова. Это редактируемые настройки. SRT сохраняет текст/время/переносы, оформление запекается рендерером. Три пресета: editorial,punch,glass в skills/motiongate-legion-vfx/presets/.
+
+```bash
+python skills/motiongate-legion-vfx/scripts/reference_motion.py --demo --timeline examples/effects-gallery.json --captions examples/gallery-captions.json --width 720 --output showcase.mp4
+python -m unittest discover -s skills/motiongate-legion-vfx/tests -v
+```
+
+Демонстрационный стенд — графический объект, условные данные и синтетическое время субтитров. Он проверяет возможности сборки, а не качество маски человека или распознавание речи. example-timeline.json — минимальный самостоятельный пример; examples/effects-gallery.json показывает все16типов.
+
+API и профессиональные критерии: skills/motiongate-legion-vfx/references/timeline-schema.md и expert-quality.md. Проверяются смысл сцены, источники, движение, края маски, мобильная читаемость, звук и итоговый сжатый файл. Автоматические тесты не оценивают художественное качество.
+
+Стандартный путь — 2D/2.5D с перспективными преобразованиями и отдельной маской человека. Передние карточки непрозрачны и могут перекрывать ведущего; задние проходят за ним; смена плоскостей только за экраном. Это не решённая 3D-камера. В этом пути нет автоматического трекинга, temporal motion blur, линейного цветового композитинга или отдельного саунд-дизайна. Для сложных кадров применяются подходящие инструменты и дополнительная проверка. Отдельный native3D режим описан в backend SKILL.md.
+
+Включены Legion v3 и Ubuntu Bold/Mono с лицензией UFL. Модели, node_modules, персональные видео, маски и расшифровки не входят в дистрибутив. Проверенная среда — macOS/Apple Silicon; другие платформы требуют пробного запуска.

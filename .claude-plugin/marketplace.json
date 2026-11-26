@@ -1,0 +1,19 @@
+{
+  "name": "motiongate",
+  "owner": {
+    "name": "MaverickGH"
+  },
+  "description": "Procedural video from code + VFX over real footage, for Claude Code — MotionGate & Legion VFX Suite.",
+  "plugins": [
+    {
+      "name": "motiongate",
+      "source": "./plugins/motiongate",
+      "description": "Short procedural animations as single-file canvas videos — ink and neon styles built in or your own — built through storyboard check-ins and a contact-sheet self-review, rendered to MP4 with a headless browser and ffmpeg."
+    },
+    {
+      "name": "motiongate-vfx",
+      "source": "./plugins/motiongate-vfx",
+      "description": "Legion VFX Suite: add graphics over real footage — 16 effect types (glass, orbit, terminal, metrics, diagram, comparison, kinetic…), person-mask compositing, reference-motion, and large CAPS captions timed from a Whisper transcript. Python backend + ffmpeg."
+    }
+  ]
+}

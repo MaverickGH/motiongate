@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Kinetic Type"
+  short_description: "Legion video effects: Vfx Kinetic Type"
+  default_prompt: "Use $motiongate-vfx-kinetic-type to create or review a source-led Legion video edit with readable graphics."

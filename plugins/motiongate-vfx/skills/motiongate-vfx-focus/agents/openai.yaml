@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Focus"
+  short_description: "Legion video effects: Vfx Focus"
+  default_prompt: "Use $motiongate-vfx-focus to create or review a source-led Legion video edit with readable graphics."

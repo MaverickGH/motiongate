@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "effects": [
+    {
+      "type": "terminal",
+      "start": 0,
+      "end": 4,
+      "title": "ПРИМЕР КОМАНДЫ",
+      "code": [
+        "$ docker ps"
+      ],
+      "source_label": "ИЛЛЮСТРАЦИЯ, НЕ ЗАПИСЬ ВЫПОЛНЕНИЯ"
+    },
+    {
+      "type": "spotlight",
+      "start": 4,
+      "end": 7,
+      "title": "ЛЕГИОН"
+    }
+  ]
+}

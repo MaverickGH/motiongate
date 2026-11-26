@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Spotlight"
+  short_description: "Legion video effects: Vfx Spotlight"
+  default_prompt: "Use $motiongate-vfx-spotlight to create or review a source-led Legion video edit with readable graphics."

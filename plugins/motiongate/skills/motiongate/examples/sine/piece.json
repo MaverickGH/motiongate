@@ -1,0 +1,9 @@
+{
+  "title": "How a sine wave comes from a circle",
+  "style": "neon",
+  "width": 1080,
+  "height": 1350,
+  "fps": 30,
+  "seconds": 6,
+  "scene": "scene.js"
+}

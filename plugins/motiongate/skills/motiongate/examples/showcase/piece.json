@@ -1,0 +1,9 @@
+{
+  "title": "MotionGate showcase — how procedural video works",
+  "style": "neon",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "seconds": 20,
+  "scene": "scene.js"
+}

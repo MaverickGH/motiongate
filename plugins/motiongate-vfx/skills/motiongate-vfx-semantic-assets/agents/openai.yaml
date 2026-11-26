@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Semantic Assets"
+  short_description: "Legion video effects: Vfx Semantic Assets"
+  default_prompt: "Use $motiongate-vfx-semantic-assets to create or review a source-led Legion video edit with readable graphics."

@@ -1,0 +1,3 @@
+# /vfx
+
+Use $motiongate-vfx to map the spoken idea to verified source assets, an intentional composition, motion and large CAPS captions. Choose relevant family skills; backend API and quality criteria are in motiongate-legion-vfx/references/. First show a short moving actual-footage sample. Foreground cards can be large and opaque over the speaker; background cards require the real matte. Generated art is optional, never default evidence. Do not call a structurally valid render a final-quality edit without visual/audio review.

@@ -1,0 +1,16 @@
+{
+  "name": "motiongate-skill",
+  "version": "0.2.0",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "doctor": "node tools/doctor.mjs",
+    "demo": "node tools/build.mjs examples/sine"
+  },
+  "dependencies": {
+    "playwright": "1.61.1"
+  }
+}

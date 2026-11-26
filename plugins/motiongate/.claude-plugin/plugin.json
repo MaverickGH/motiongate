@@ -1,0 +1,19 @@
+{
+  "name": "motiongate",
+  "displayName": "MotionGate",
+  "description": "Make short procedural animations from code (explainers, histories, motion-graphics intros) as single-file canvas videos. Two styles built in (ink, neon) or a new one from your references. Deterministic frame-by-frame rendering with a headless browser and ffmpeg. Intake, storyboard check-in, then a measured build to MP4 with a contact-sheet self-review.",
+  "version": "0.2.0",
+  "author": {
+    "name": "MaverickGH"
+  },
+  "license": "MIT",
+  "keywords": [
+    "animation",
+    "canvas",
+    "video",
+    "explainer",
+    "storyboard",
+    "procedural",
+    "motion-graphics"
+  ]
+}

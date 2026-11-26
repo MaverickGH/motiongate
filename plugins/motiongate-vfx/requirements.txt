@@ -1,0 +1,4 @@
+# Python 3.12 is the tested environment for the reference compositor.
+Pillow>=10
+numpy>=1.26
+mediapipe>=0.10.33

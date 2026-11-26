@@ -1,0 +1,4 @@
+interface:
+  display_name: "MotionGate · Vfx Callouts"
+  short_description: "Legion video effects: Vfx Callouts"
+  default_prompt: "Use $motiongate-vfx-callouts to create or review a source-led Legion video edit with readable graphics."
