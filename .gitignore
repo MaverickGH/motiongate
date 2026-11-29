@@ -5,3 +5,5 @@ node_modules/
 
 __pycache__/
 *.py[cod]
+
+!plugins/motiongate-vfx/examples/edit-comparison/source.mp4
