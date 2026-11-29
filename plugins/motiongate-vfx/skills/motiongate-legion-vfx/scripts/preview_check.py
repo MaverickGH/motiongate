@@ -53,8 +53,18 @@ class PreviewCheck:
         self.issues = []
         self.previous = {}
         self.frames = []
+        self.head_counts = None
 
-    def add(self, index, items):
+    def record(self, index, issue, current):
+        key = (issue['profile'],issue['id'],tuple(issue['sides']))
+        record = self.previous.get(key)
+        if record is None:
+            record = {**issue,'start':self.start+index/self.fps}
+            self.issues.append(record)
+        record['end'] = self.start+(index+1)/self.fps
+        current[key] = record
+
+    def add(self, index, items, head_state=None, head_issues=()):
         self.frames.append(items)
         current = {}
         for item in items:
@@ -68,25 +78,19 @@ class PreviewCheck:
                 ) if condition]
                 if not sides:
                     continue
-                key = (profile, item['id'], tuple(sides))
-                issue = self.previous.get(key)
-                if issue is None:
-                    issue = {'profile': profile, 'id': item['id'], 'label': item['label'],
-                             'sides': sides, 'start': self.start+index/self.fps}
-                    self.issues.append(issue)
-                issue['end'] = self.start+(index+1)/self.fps
-                current[key] = issue
+                self.record(index,{'profile':profile,'id':item['id'],'label':item['label'],
+                                   'sides':sides},current)
             if item.get('readability'):
-                key = ('readability', item['id'])
-                issue = self.previous.get(key)
-                if issue is None:
-                    issue = {'profile': 'readability', 'id': item['id'], 'label': item['label'],
-                             'sides': [], 'start': self.start+index/self.fps}
-                    self.issues.append(issue)
-                issue['end'] = self.start+(index+1)/self.fps
-                current[key] = issue
+                self.record(index,{'profile':'readability','id':item['id'],'label':item['label'],
+                                   'sides':[]},current)
+        if head_state:
+            if self.head_counts is None:
+                self.head_counts = {'tracked':0,'missing':0,'cutaway':0}
+            self.head_counts[head_state] += 1
+        for issue in head_issues:
+            self.record(index,issue,current)
         self.previous = current
 
     def report(self):
         return {'profiles': PROFILES, 'start': self.start, 'fps': self.fps,
-                'frames': self.frames, 'issues': self.issues}
+                'frames': self.frames, 'issues': self.issues, 'head': self.head_counts}

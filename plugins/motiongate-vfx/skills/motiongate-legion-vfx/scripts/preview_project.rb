@@ -26,6 +26,8 @@ module MotionGate
       timeline = @state.fetch('timeline')
       kind = @data.fetch('kind')
       return caption if kind == 'caption'
+      return change_cue(kind) if %w[caption-split caption-merge caption-boundary].include?(kind)
+      return face_overlap(timeline) if kind == 'face-overlap'
       return source_crop(timeline) if kind == 'source-crop'
 
       effect = indexed(timeline.fetch('effects'))
@@ -84,7 +86,80 @@ module MotionGate
         value = @data[field]
         value.nil? ? cue.delete(field) : cue[field] = number(value, *limits)
       end
+      if @data.key?('compact')
+        raise InvalidEdit, 'Некорректное уплотнение' unless [true,false].include?(@data['compact'])
+
+        @data['compact'] ? cue['compact'] = true : cue.delete('compact')
+      end
       [cue.fetch('start'), cue.fetch('end')]
+    end
+
+
+    def build_cue(base, words, start, ending)
+      updated = base.merge('start' => start, 'end' => ending, 'words' => words,
+                           'text' => words.map { |word| word.fetch('text') }.join(' '))
+      words.length == 1 ? updated['single_word_exception'] = true : updated.delete('single_word_exception')
+      updated
+    end
+
+    def change_cue(kind)
+      cues = @state.fetch('captions')
+      left = indexed(cues)
+      index = @data.fetch('index')
+      first = left.fetch('start')
+      ending = left.fetch('end')
+      if kind == 'caption-split'
+        words = left.fetch('words')
+        split = @data.fetch('after')
+        unless split.is_a?(Integer) && split.between?(1, words.length - 1)
+          raise InvalidEdit, 'Выберите границу между словами'
+        end
+
+        boundary = words[split].fetch('start')
+        unless boundary - first >= 0.12 && ending - boundary >= 0.12
+          raise InvalidEdit, 'Слишком короткая реплика после разреза'
+        end
+
+        cues[index, 1] = [build_cue(left, words.take(split), first, boundary),
+                          build_cue(left, words.drop(split), boundary, ending)]
+        return [first, ending]
+      end
+
+      right = cues[index + 1]
+      raise InvalidEdit, 'Нет следующей реплики' unless right
+
+      left_words = left.fetch('words')
+      right_words = right.fetch('words')
+      ending = right.fetch('end')
+      if kind == 'caption-merge'
+        if left_words.size + right_words.size > 6 || right['start'] - left['end'] > 0.65
+          raise InvalidEdit, 'Объедините соседние короткие реплики без длинной паузы'
+        end
+
+        cues[index, 2] = [build_cue(left, left_words + right_words, first, ending)]
+      else
+        earliest = [first + 0.12, left_words.last.fetch('end') - 0.15].max
+        latest = [ending - 0.12, right_words.first.fetch('start') + 0.15].min
+        boundary = number(@data.fetch('boundary'), earliest, latest)
+        left['end'] = boundary
+        right['start'] = boundary
+      end
+      [first, ending]
+    end
+
+    def face_overlap(timeline)
+      effect = indexed(timeline.fetch('effects'))
+      target = effect
+      if @data['layer']
+        target = effect.fetch('layers', []).find { |layer| layer['id'] == @data['layer'] }
+        raise InvalidEdit, 'Слой не найден' unless target
+      end
+
+      allowed = @data.fetch('allowed')
+      raise InvalidEdit, 'Введите разрешение перекрытия' unless allowed == true || allowed == false
+
+      allowed ? target['allow_face_overlap'] = true : target.delete('allow_face_overlap')
+      [effect.fetch('start'), effect.fetch('end')]
     end
 
     def crop_coordinates
@@ -162,6 +237,7 @@ module MotionGate
       @source = File.expand_path(options.fetch(:input))
       @mask = File.expand_path(options.fetch(:mask))
       @config = options[:config] && File.expand_path(options[:config])
+      @head_track = options[:'head-track'] && File.expand_path(options[:'head-track'])
       @file = File.expand_path(options.fetch(:project))
       @python = options.fetch(:python)
       @cache = cache
@@ -189,7 +265,7 @@ module MotionGate
       state, rendered = @lock.synchronize { [@state, @rendered] }
       state.merge('panel_boxes' => panel_boxes(state.fetch('timeline')),
                   'duration' => @frame_count.fdiv(@fps), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
-                  'profiles' => PROFILES, 'rendered' => rendered)
+                  'profiles' => PROFILES, 'rendered' => rendered, 'head_track' => !@head_track.nil?)
     end
 
     def sidecar(key)
@@ -286,6 +362,7 @@ module MotionGate
       command = [@python, File.join(__dir__, 'reference_motion.py'), '--input', @source, '--mask', @mask,
                  '--timeline', timeline_path, '--width', @width.to_s, '--fps', @fps.to_s]
       command.concat(['--config', @config]) if @config
+      command.concat(['--head-track', @head_track]) if @head_track
       command
     end
 
@@ -304,7 +381,7 @@ module MotionGate
       active = ->(items) { items.each_with_index.select { |item, _| overlaps.call(item) } }
       data = [start, timeline.reject { |key, _| %w[effects source_crops].include?(key) },
               timeline.fetch('source_crops', []).select(&overlaps), active.call(timeline.fetch('effects')),
-              active.call(state.fetch('captions'))]
+              state.fetch('captions').select(&overlaps)]
       Digest::SHA256.hexdigest(JSON.generate(data))[0, 24]
     end
 

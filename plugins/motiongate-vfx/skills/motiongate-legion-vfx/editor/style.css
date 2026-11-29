@@ -64,3 +64,11 @@ form, .fields { margin-top: 10px; }
   .version { display: none; }
   .platform button, .transport button { font-size: 12px; padding-inline: 7px; }
 }
+
+.head-box { position: absolute; border: 1px solid #f6c36c; pointer-events: none; }
+.head-toggle { display: flex; gap: 7px; align-items: center; margin-top: 12px; }
+.head-toggle input { display: inline; width: auto; margin: 0; accent-color: var(--mint); }
+.phrase-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; margin-top: 9px; }
+.phrase-row label { flex: 1 0 105px; }
+.phrase-row button { font-size: 12px; padding-inline: 8px; }
+.issues .allow-face { width: auto; margin-top: -2px; color: var(--mint); min-height: 29px; }

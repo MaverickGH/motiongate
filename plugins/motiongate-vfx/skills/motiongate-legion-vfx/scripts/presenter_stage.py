@@ -6,6 +6,8 @@ from PIL import Image, ImageDraw, ImageOps
 
 from motion_primitives import CORAL, CREAM, smooth
 
+COVER_CENTER = (.49,.27)
+
 
 def _state(keyframes, time):
     index = max(0, bisect_right([key['at'] for key in keyframes], time)-1)
@@ -124,7 +126,7 @@ def _layer(p, frame, entry, state):
             if entry.get('fit')=='contain':
                 picture=_draw_screen(p,source,usable)
             else:
-                picture=ImageOps.fit(source,usable,Image.Resampling.LANCZOS,centering=(.49,.27))
+                picture=ImageOps.fit(source,usable,Image.Resampling.LANCZOS,centering=COVER_CENTER)
         else:
             picture=_draw_screen(p,p.image(entry['image']),usable)
         texture.alpha_composite(picture,((dims[0]-picture.width)//2,(dims[1]-picture.height)//2))

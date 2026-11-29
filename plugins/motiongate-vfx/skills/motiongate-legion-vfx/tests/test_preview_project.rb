@@ -15,6 +15,24 @@ class PreviewProjectTest < Minitest::Test
     assert_equal [1080, 96], cue.values_at('bottom', 'size')
   end
 
+  def test_split_retime_and_merge_preserve_word_timestamps
+    words = [{'text' => 'ПЕРВЫЙ', 'start' => 1, 'end' => 1.4},
+             {'text' => 'ВТОРОЙ', 'start' => 1.4, 'end' => 1.8},
+             {'text' => 'ТРЕТИЙ', 'start' => 1.8, 'end' => 2.2}]
+    state = {'timeline' => {}, 'captions' => [{'start' => 1, 'end' => 2.25, 'words' => words.dup}]}
+    MotionGate::Edit.new(state, {'kind' => 'caption-split', 'index' => 0, 'after' => 2}, 3).apply
+    assert_equal [[1, 1.8], [1.8, 2.25]], state['captions'].map { |c| c.values_at('start', 'end') }
+    assert_equal 'ТРЕТИЙ', state['captions'][1]['text']
+    MotionGate::Edit.new(state, {'kind' => 'caption-boundary', 'index' => 0, 'boundary' => 1.85}, 3).apply
+    assert_equal 1.85, state['captions'][1]['start']
+    assert_raises(MotionGate::InvalidEdit) do
+      MotionGate::Edit.new(state, {'kind' => 'caption-boundary', 'index' => 0, 'boundary' => 2.05}, 3).apply
+    end
+    MotionGate::Edit.new(state, {'kind' => 'caption-merge', 'index' => 0}, 3).apply
+    assert_equal words, state['captions'].first['words']
+    assert_equal [1, 2.25], state['captions'].first.values_at('start', 'end')
+  end
+
   def test_edit_reuses_untouched_window_and_retains_project
     example = File.expand_path('../../../examples/edit-comparison', __dir__)
     Dir.mktmpdir do |dir|

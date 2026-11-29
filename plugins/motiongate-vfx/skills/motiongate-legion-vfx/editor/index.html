@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 2.4 · Редактор превью</title>
+  <title>MotionGate 2.5 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.4</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.5</span></div>
     <div class="platform" role="group" aria-label="Направляющие">
       <button type="button" data-guide="reels" aria-pressed="true">Reels</button>
       <button type="button" data-guide="shorts" aria-pressed="false">Shorts</button>
@@ -24,6 +24,7 @@
           <video id="preview" playsinline preload="auto" aria-label="Собранное превью"></video>
           <video id="source" playsinline muted preload="none" aria-label="Исходный кадр для кропа" hidden></video>
           <div id="safe" class="safe" aria-hidden="true"></div>
+          <div id="headBox" class="head-box" aria-hidden="true" hidden></div>
           <div id="selection" class="selection" hidden>
             <button id="move" type="button" aria-label="Переместить выделение" title="Перетащите мышью или используйте стрелки">↕</button>
           </div>
@@ -48,8 +49,24 @@
             <label>Кегль <input id="captionSize" type="number" min="56" max="150" placeholder="Из стиля"></label>
             <label>Нижняя граница, px <input id="captionBottom" type="number" min="240" max="1920" placeholder="Из сцены"></label>
           </div>
+          <label class="head-toggle"><input id="compactCue" type="checkbox"> Уплотнить длинную строку</label>
           <button class="apply">Применить CAPS</button>
         </form>
+        <div id="phraseTools" hidden>
+          <div class="phrase-row" id="splitRow">
+            <label for="splitAfter">Граница слов
+              <select id="splitAfter"></select>
+            </label>
+            <button id="splitCue" type="button">Разрезать</button>
+          </div>
+          <div class="phrase-row" id="mergeRow" hidden>
+            <label>Смена реплик, с
+              <input id="cueBoundary" type="number" step="0.01">
+            </label>
+            <button id="moveBoundary" type="button">Сдвинуть</button>
+            <button id="mergeCue" type="button">Объединить со следующей</button>
+          </div>
+        </div>
       </section>
       <section>
         <h2>Кроп и плашки</h2>
@@ -68,6 +85,8 @@
       <section>
         <div class="check-head"><h2>Проверка кадра</h2><button id="checkAll" type="button">Весь ролик</button></div>
         <p class="quiet">Направляющие примерные. Интерфейс приложений зависит от устройства и размещения.</p>
+        <label class="head-toggle" id="headToggle" hidden><input id="showHead" type="checkbox" checked> Показывать контур головы</label>
+        <p id="headSummary" class="quiet"></p>
         <p id="checkSummary" class="check-summary" aria-live="polite">Жду первый фрагмент.</p>
         <ul id="issues" class="issues"></ul>
       </section>

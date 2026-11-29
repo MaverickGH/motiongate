@@ -140,6 +140,7 @@ module MotionGate
     parser = OptionParser.new do |opts|
       opts.banner = 'Usage: ruby scripts/preview_editor.rb --input FILE --mask FILE --project FILE [options]'
       %i[input mask project timeline captions config].each { |key| opts.on("--#{key} FILE") { |v| options[key] = v } }
+      opts.on('--head-track FILE', 'Per-frame face/head data from head_track.py') { |v| options[:'head-track'] = v }
       %i[width fps port].each { |key| opts.on("--#{key} INT", Integer) { |v| options[key] = v } }
       opts.on('--python FILE', 'Python interpreter with MotionGate dependencies') { |v| options[:python] = v }
       opts.on('--no-open', 'Print the URL without opening the browser') { options[:open] = false }

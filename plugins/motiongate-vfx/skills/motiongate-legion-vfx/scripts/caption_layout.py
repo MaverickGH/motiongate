@@ -1,5 +1,6 @@
 """Large, measured, two-line CAPS captions; coordinates use a 1080-wide stage."""
 import re
+from math import ceil, floor
 from font_roles import load_named_font
 from PIL import Image,ImageDraw,ImageFont
 
@@ -26,7 +27,8 @@ class CaptionRenderer:
         bottom=cue.get('bottom', self.cfg['bottom'] if bottom is None else bottom)
         target_size=cue.get('size',self.cfg['size'])
         min_size=min(target_size,self.cfg['min_size'])
-        key=(bottom,target_size,tuple(w['text'] for w in cue['words']))
+        compact=cue.get('compact',False)
+        key=(bottom,target_size,compact,tuple(w['text'] for w in cue['words']))
         if key in self.layouts:return self.layouts[key]
         words=cue['words'];n=len(words);maxw=self.cfg['max_width']*self.s;size=target_size;groups=[list(range(n))]
         def width(indices,sz):return self.measure(' '.join(words[i]['text'] for i in indices),sz)
@@ -46,16 +48,23 @@ class CaptionRenderer:
         while max(width(g,size) for g in groups)>maxw and size>min_size:size-=1
         reduced=size<target_size
         # Never truncate a technical name; report exceptional fitting for review.
-        overflow=max(width(g,size) for g in groups)>maxw
-        while max(width(g,size) for g in groups)>maxw and size>30:size-=1
+        def horizontal_scale():
+            longest=max(width(g,size) for g in groups)
+            return max(.875,min(1,maxw/longest)) if compact and longest else 1
+
+        stretch=horizontal_scale()
+        overflow=max(width(g,size) for g in groups)*stretch>maxw+.01
+        while max(width(g,size) for g in groups)*stretch>maxw+.01 and size>30:
+            size-=1
+            stretch=horizontal_scale()
         f=self.font(size);ink=[f.getbbox(w['text'],anchor='ls') for w in words];cap_top=min(b[1] for b in ink);cap_bottom=max(b[3] for b in ink);line_h=cap_bottom-cap_top;gap=self.cfg['line_gap']*self.s;py=self.cfg['padding_y']*self.s;px=self.cfg['padding_x']*self.s
         total=line_h*len(groups)+gap*(len(groups)-1)+py*2
         bottom=bottom*self.h/1920;top=bottom-total
         lines=[]
         for row,g in enumerate(groups):
-            ww=width(g,size);x=(self.w-ww)/2;y=top+py+row*(line_h+gap)
+            ww=width(g,size)*stretch;x=(self.w-ww)/2;y=top+py+row*(line_h+gap)
             lines.append(dict(indices=g,x=x,y=y,baseline=y-cap_top,width=ww,box=[x-px,y-py,x+ww+px,y+line_h+py]))
-        result=dict(font_size=size,font_px=f.size,lines=lines,bounds=[min(l['box'][0] for l in lines),top,max(l['box'][2] for l in lines),bottom],reduced=reduced,overflow_below_min=overflow)
+        result=dict(font_size=size,font_px=f.size,stretch=stretch,lines=lines,bounds=[min(l['box'][0] for l in lines),top,max(l['box'][2] for l in lines),bottom],reduced=reduced,overflow_below_min=overflow)
         self.layouts[key]=result;return result
     def draw(self,img,cue,t,bottom=None):
         data=self.layout(cue) if bottom is None else self.layout(cue,bottom)
@@ -65,14 +74,26 @@ class CaptionRenderer:
             for line in data['lines']:
                 box=line['box'];d.rounded_rectangle(box,radius=17*s,fill=(12,14,19,self.cfg['plate_alpha']))
                 if style=='glass':d.rounded_rectangle(box,radius=17*s,outline=(230,234,240,70),width=max(1,round(s)))
-        space=f.getlength(' ')
+        stretch=data['stretch']
+        space=f.getlength(' ')*stretch
         for line in data['lines']:
             x,y=line['x'],line['y'];baseline=line['baseline']
             for i in line['indices']:
-                word=cue['words'][i];next_start=cue['words'][i+1]['start'] if i+1<len(cue['words']) else cue['end'];active=word['start']<=t<max(word['end'],next_start);ww=f.getlength(word['text'])
+                word=cue['words'][i];next_start=cue['words'][i+1]['start'] if i+1<len(cue['words']) else cue['end'];active=word['start']<=t<max(word['end'],next_start);ww=f.getlength(word['text'])*stretch
                 if active and style=='punch':d.rounded_rectangle((x-8*s,y-6*s,x+ww+8*s,line['box'][3]-10*s),radius=9*s,fill=accent)
                 fill=('#141519' if style=='punch' else accent) if active else cream
-                d.text((x,baseline),word['text'],font=f,fill=fill,anchor='ls',stroke_width=max(1,round((3 if style=='punch' else 1.5)*s)),stroke_fill=('#141519' if not(active and style=='punch') else accent))
+                color = '#141519' if not(active and style=='punch') else accent
+                stroke = max(1,round((3 if style=='punch' else 1.5)*s))
+                if stretch == 1:
+                    d.text((x,baseline),word['text'],font=f,fill=fill,anchor='ls',stroke_width=stroke,stroke_fill=color)
+                else:
+                    l,t,r,b = f.getbbox(word['text'],anchor='ls',stroke_width=stroke)
+                    l,t,r,b = floor(l),floor(t),ceil(r),ceil(b)
+                    tile = Image.new('RGBA',(max(1,r-l),max(1,b-t)))
+                    ImageDraw.Draw(tile).text((-l,-t),word['text'],font=f,fill=fill,anchor='ls',
+                                              stroke_width=stroke,stroke_fill=color)
+                    tile = tile.resize((max(1,round(tile.width*stretch)),tile.height),Image.Resampling.LANCZOS)
+                    layer.alpha_composite(tile,(round(x+l*stretch),round(baseline+t)))
                 x+=ww+space
         img.paste(Image.alpha_composite(img.convert('RGBA'),layer).convert('RGB'))
         return img

@@ -12,6 +12,7 @@ from font_roles import validate_font_roles
 from presenter_stage import validate_stage
 from orbit_emblems import validate_emblems
 from preview_check import PreviewCheck, frame_items
+from head_review import examine
 
 HERE=Path(__file__).resolve().parents[1]
 
@@ -73,7 +74,7 @@ def demo_stage(w,h,t,brand,label=None):
     return img,mask
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--input');p.add_argument('--mask');p.add_argument('--captions');p.add_argument('--timeline',required=True);p.add_argument('--output');p.add_argument('--width',type=int,default=1080);p.add_argument('--fps',type=int,default=30);p.add_argument('--limit',type=float);p.add_argument('--start',type=float,default=0);p.add_argument('--still',type=float);p.add_argument('--config');p.add_argument('--assets');p.add_argument('--caption-style',choices=['editorial','punch','glass']);p.add_argument('--caption-size',type=int);p.add_argument('--demo',action='store_true');p.add_argument('--audit');p.add_argument('--srt-out');p.add_argument('--preview-check');p.add_argument('--validate-only',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--input');p.add_argument('--mask');p.add_argument('--captions');p.add_argument('--timeline',required=True);p.add_argument('--output');p.add_argument('--width',type=int,default=1080);p.add_argument('--fps',type=int,default=30);p.add_argument('--limit',type=float);p.add_argument('--start',type=float,default=0);p.add_argument('--still',type=float);p.add_argument('--config');p.add_argument('--assets');p.add_argument('--caption-style',choices=['editorial','punch','glass']);p.add_argument('--caption-size',type=int);p.add_argument('--demo',action='store_true');p.add_argument('--audit');p.add_argument('--srt-out');p.add_argument('--preview-check');p.add_argument('--head-track');p.add_argument('--validate-only',action='store_true');a=p.parse_args()
     if not a.validate_only and not a.output:p.error('--output is required for rendering')
     if a.width<=0 or a.width%2 or a.fps<=0:raise ValueError('Use positive even width and positive FPS')
     effects,data,asset_root=load_timeline(a.timeline);cfg=data.get('style',{})
@@ -96,6 +97,19 @@ def main():
     validate(effects,duration)
     source_crops=data.get('source_crops',[])
     validate_source_crops(source_crops,duration)
+    track = None
+    if a.head_track:
+        tracked = json.loads(Path(a.head_track).read_text())
+        track = tracked['frames']
+        if tracked['fps'] != a.fps or len(track)!=round(duration*a.fps):
+            raise ValueError('Head track must match the source frame count and FPS')
+        for row in track:
+            if row is None:
+                continue
+            for name in ('face','head'):
+                box=row[name]
+                if len(box)!=4 or not all(type(v) in (int,float) and math.isfinite(v) and -1<v<2 for v in box) or not (box[0]<box[2] and box[1]<box[3]):
+                    raise ValueError('Invalid head-track bounds')
     if a.validate_only:return
     start=a.still if a.still is not None else a.start
     if not 0<=start<duration:raise ValueError('Start outside source')
@@ -134,8 +148,12 @@ def main():
             crop=next((item['crop'] for item in source_crops if item['start']<=t<item['end']),None)
             if crop and not stage_active:
                 original,mask=crop_source(original,crop),crop_source(mask,crop)
-            for _,e in active:
+            row = track[min(round(t*a.fps),len(track)-1)] if track is not None else None
+            fronts=[]
+            for effect_index,e in active:
                 b,f=motion.layers(original,e,t);back=b if back is None else Image.alpha_composite(back,b);front=f if front is None else Image.alpha_composite(front,f)
+                if row is not None:
+                    fronts.append((effect_index,e,f))
             img=original
             if back is not None:
                 img=Image.alpha_composite(img.convert('RGBA'),back).convert('RGB');img=Image.composite(original,img,mask)
@@ -149,10 +167,16 @@ def main():
                 if index>=0 and t<captions[index]['end']:
                     cue=captions[index]
                     layout=cap.caption_renderer.layout(cue,position)
-                    items.append({'id':f'caption:{index}', 'label':cue['text'],
+                    items.append({'id':f'caption:{cue["start"]:.6f}', 'label':cue['text'],
                                   'bounds':[v/f for v,f in zip(layout['bounds'],[w/1080,h/1920]*2)],
                                   'guide':True,'readability':layout['overflow_below_min']})
-                check.add(i,items)
+                if track is None:
+                    check.add(i,items)
+                else:
+                    state,issues,head = examine(row,active,t,None if stage_active else crop,items,fronts)
+                    if head is not None:
+                        items.append({'id':'presenter-head','label':'Оценка головы','bounds':list(head),'guide':False})
+                    check.add(i,items,state,issues)
             if a.still is not None:img.save(out)
             else:enc.stdin.write(img.tobytes())
             if i%150==0:print(f'{i}/{count}',flush=True)

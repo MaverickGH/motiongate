@@ -13,7 +13,7 @@
     {
       "name": "motiongate-vfx",
       "source": "./plugins/motiongate-vfx",
-      "description": "Legion VFX Suite 2.4: local preview editor, Reels and Shorts guides, A/B cuts and word-timed CAPS. Python + FFmpeg."
+      "description": "Legion VFX Suite 2.5: Ruby preview editor, subtitle segmentation, headroom and face-overlap checks. Python + FFmpeg."
     }
   ]
 }

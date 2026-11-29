@@ -3,6 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const video = $('preview');
 const source = $('source');
+const plurals = new Intl.PluralRules('ru');
 const sides = {left: 'слева', top: 'сверху', right: 'справа', bottom: 'снизу'};
 let project;
 let current;
@@ -11,6 +12,7 @@ let profile = 'reels';
 let sourceMode = false;
 let busy = false;
 let allIssues = null;
+let allHead = null;
 
 function message(text, error = false) {
   $('status').textContent = text;
@@ -35,7 +37,7 @@ async function api(path, body) {
 
 function setBusy(value) {
   busy = value;
-  for (const button of document.querySelectorAll('#play, #checkAll, #seek, #cue, #layer, #sourceMode, .apply')) button.disabled = value;
+  for (const button of document.querySelectorAll('#play, #checkAll, #seek, #cue, #layer, #sourceMode, .apply, #splitCue, #mergeCue, #moveBoundary')) button.disabled = value;
 }
 
 async function run(work) {
@@ -73,10 +75,21 @@ function cueFields() {
   const value = $('cue').value;
   const cue = value === '' ? null : project.captions[Number(value)];
   $('caption').hidden = !cue;
+  $('phraseTools').hidden = !cue;
   if (!cue) return;
   $('words').replaceChildren(...cue.words.map((word, index) => inputField(`Слово ${index + 1}`, word.text, 'text')));
   $('captionSize').value = cue.size ?? '';
   $('captionBottom').value = cue.bottom ?? '';
+  $('compactCue').checked = cue.compact === true;
+  $('splitRow').hidden = cue.words.length < 2;
+  $('splitAfter').replaceChildren(...cue.words.slice(0, -1).map((word, index) =>
+    option(index + 1, `После «${word.text}»`)));
+  const next = project.captions[Number(value) + 1];
+  $('mergeRow').hidden = !next;
+  if (next) {
+    $('cueBoundary').value = rounded(next.start);
+    $('cueBoundary').title = `Следующая реплика: ${next.text}`;
+  }
 }
 
 function activeLayers() {
@@ -190,7 +203,14 @@ function numbers() {
   return [...$('coordinates').querySelectorAll('input')].map((input) => input.valueAsNumber);
 }
 
+function drawHead() {
+  const item = activeItems().find((entry) => entry.id === 'presenter-head');
+  $('headBox').hidden = sourceMode || !$('showHead').checked || !item;
+  if (!$('headBox').hidden) place($('headBox'), item.bounds);
+}
+
 function drawSelection(draft = false) {
+  drawHead();
   const selected = layerSelection();
   const node = $('selection');
   if (!selected?.item) {
@@ -236,18 +256,51 @@ function drawGuide() {
 
 function showIssues() {
   const issues = allIssues ?? current?.report.issues ?? [];
-  const shown = issues.filter((issue) => ['frame', 'readability', profile].includes(issue.profile));
+  const names = {frame:'Край кадра', readability:'Мелкий CAPS', 'head-crop':'Кроп головы',
+    'head-source':'Край исходника', 'face-overlap':'Закрыто лицо', 'face-allowed':'Перекрытие разрешено'};
+  const shown = issues.filter((issue) => names[issue.profile] || issue.profile === profile);
+  const count = shown.filter((issue) => issue.profile !== 'face-allowed').length;
   const range = allIssues ? 'Весь ролик' : 'Текущий фрагмент';
-  $('checkSummary').textContent = shown.length ? `${range} · ${shown.length} замечаний` : `${range} · Замечаний нет`;
+  const unit = {one:'замечание', few:'замечания', many:'замечаний'}[plurals.select(count)] || 'замечания';
+  $('checkSummary').textContent = count ? `${range} · ${count} ${unit}` : `${range} · Замечаний нет`;
+  const head = allHead ?? current?.report.head;
+  $('headSummary').textContent = head ?
+    `Голова · ${head.tracked} кадров проверено · ${head.missing} без уверенного трека · ${head.cutaway} без ведущего` :
+    'Проверка головы доступна с треком исходника.';
   $('issues').replaceChildren(...shown.slice(0, 100).map((issue) => {
     const li = document.createElement('li');
     const button = document.createElement('button');
-    const name = issue.profile === 'frame' ? 'Край кадра' : issue.profile === 'readability' ? 'Мелкий CAPS' : project.profiles[issue.profile].name;
+    const name = names[issue.profile] || project.profiles[issue.profile].name;
     button.textContent = [clock(issue.start), name, issue.label, issue.sides.map((side) => sides[side]).join(', ')].filter(Boolean).join(' · ');
     button.addEventListener('click', () => run(() => seek(issue.start)));
     li.append(button);
+    if (issue.target) {
+      const action = document.createElement('button');
+      const allowed = issue.profile !== 'face-allowed';
+      action.textContent = allowed ? 'Разрешить перекрытие' : 'Снова проверять';
+      action.className = 'allow-face';
+      action.addEventListener('click', () => run(() =>
+        commit({kind:'face-overlap', ...issue.target, allowed}, issue.start)));
+      li.append(action);
+    }
     return li;
   }));
+}
+
+function combineIssues(issues) {
+  const previous = new Map();
+  const combined = [];
+  for (const issue of issues) {
+    const key = JSON.stringify([issue.id, issue.profile, issue.sides]);
+    const adjacent = previous.get(key);
+    if (adjacent && Math.abs(adjacent.end - issue.start) < 0.001) adjacent.end = issue.end;
+    else {
+      const copied = {...issue};
+      combined.push(copied);
+      previous.set(key, copied);
+    }
+  }
+  return combined;
 }
 
 function updateCounter() {
@@ -281,15 +334,16 @@ async function seek(seconds, refresh = false) {
   drawSelection();
 }
 
-async function commit(edit) {
+async function commit(edit, at = time) {
   const selectedCue = $('cue').value;
   message('Сохраняю правку…');
   const result = await api('/api/edit', {revision: project.revision, edit});
   project = await api('/api/project');
   if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
   allIssues = null;
+  allHead = null;
   switchSource(false);
-  await seek(time, true);
+  await seek(at, true);
   if (edit.kind === 'caption') {
     $('cue').value = selectedCue;
     cueFields();
@@ -302,8 +356,28 @@ $('caption').addEventListener('submit', (event) => {
   const value = (id) => $(id).value === '' ? null : $(id).valueAsNumber;
   run(() => commit({kind: 'caption', index: Number($('cue').value),
     words: [...$('words').querySelectorAll('input')].map((input) => input.value.trim()),
-    size: value('captionSize'), bottom: value('captionBottom')}));
+    size: value('captionSize'), bottom: value('captionBottom'), compact: $('compactCue').checked}));
 });
+
+function phraseEdit(kind, fields, offset = 0) {
+  const index = Number($('cue').value);
+  const cue = project.captions[index];
+  if (cue) run(() => commit({kind, index, ...fields}, cue.start + offset));
+}
+
+$('splitCue').addEventListener('click', () => {
+  const after = Number($('splitAfter').value);
+  const cue = project.captions[Number($('cue').value)];
+  if (cue?.words[after]) phraseEdit('caption-split', {after}, cue.words[after].start - cue.start);
+});
+$('mergeCue').addEventListener('click', () => phraseEdit('caption-merge', {}));
+$('moveBoundary').addEventListener('click', () => {
+  const boundary = $('cueBoundary').valueAsNumber;
+  if (!Number.isFinite(boundary)) return message('Введите таймкод смены реплик.', true);
+  const cue = project.captions[Number($('cue').value)];
+  if (cue) phraseEdit('caption-boundary', {boundary}, boundary - cue.start);
+});
+$('showHead').addEventListener('change', drawHead);
 
 $('layerForm').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -420,6 +494,7 @@ for (const button of document.querySelectorAll('[data-guide]')) {
 $('checkAll').addEventListener('click', () => run(async () => {
   const total = Math.ceil(project.duration / project.chunk_seconds);
   const issues = [];
+  const head = {tracked:0, missing:0, cutaway:0};
   video.pause();
   updatePlay();
   for (let chunk = 0; chunk < total; chunk++) {
@@ -428,14 +503,17 @@ $('checkAll').addEventListener('click', () => run(async () => {
     const report = await api(result.check);
     if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
     issues.push(...report.issues);
+    if (report.head) for (const key of Object.keys(head)) head[key] += report.head[key];
   }
-  allIssues = issues;
+  allIssues = combineIssues(issues);
+  allHead = project.head_track ? head : null;
   showIssues();
   message(`Проверка завершена · ${total} фрагментов`);
 }));
 
 run(async () => {
   project = await api('/api/project');
+  $('headToggle').hidden = !project.head_track;
   $('seek').max = project.duration - 1 / project.fps;
   $('seek').step = 'any';
   drawGuide();
