@@ -10,6 +10,7 @@
 <body>
   <header class="mast">
     <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.8</span></div>
+    <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
       <button id="redo" type="button" disabled title="⇧⌘Z / Ctrl+Shift+Z">Повторить</button>
@@ -28,7 +29,7 @@
   <ol id="mediaBin" class="media-bin"></ol>
   <fieldset id="clipTools" class="showcaseGroup">
           <details class="delivery" id="importClip">
-            <summary>Добавить клип</summary>
+            <summary>Импорт клипа</summary>
             <form id="addClip">
               <div class="fields">
                 <label>Видео <input id="clipFile" type="file" accept="video/*,.mkv" required></label>
@@ -44,10 +45,10 @@
 <section>      <div class="vfx-library">
         <h2>Библиотека VFX</h2>
         <div class="vfx-options">
-          <button type="button" data-vfx-preset="phones">Телефоны</button>
-          <button type="button" data-vfx-preset="diagram">Схема</button>
-          <button type="button" data-vfx-preset="panel">Плашка</button>
-          <button type="button" data-vfx-preset="icons">Иконки</button>
+          <button type="button" data-vfx-preset="phones"><span class="preset-glyph" aria-hidden="true"></span>Телефоны</button>
+          <button type="button" data-vfx-preset="diagram"><span class="preset-glyph" aria-hidden="true"></span>Схема</button>
+          <button type="button" data-vfx-preset="panel"><span class="preset-glyph" aria-hidden="true"></span>Плашка</button>
+          <button type="button" data-vfx-preset="icons"><span class="preset-glyph" aria-hidden="true"></span>Иконки</button>
         </div>
         <div id="phoneAssets" hidden>
           <label>Скриншоты экранов (1–3)
@@ -101,7 +102,7 @@
       </div>
       <div class="transport">
         <button id="viewerPrev" type="button" aria-label="Кадр назад" title="Кадр назад · ←">‹</button>
-        <button id="play" type="button" title="Пробел">Смотреть</button>
+        <button id="play" type="button" title="Пробел"><span id="playLabel">Смотреть</span></button>
         <button id="viewerNext" type="button" aria-label="Кадр вперёд" title="Кадр вперёд · →">›</button>
         <output id="counter">00:00 / 00:00</output>
         <input id="seek" type="range" min="0" max="0" step="0.033333" value="0" aria-label="Позиция в ролике">

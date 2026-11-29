@@ -994,6 +994,7 @@ function syncPrecision() {
   syncMediaBin();
   clipSelection(montageClips.some(({id}) => id === selectedClip) ? selectedClip : montageClips[0]?.id ?? null);
   $('sequenceInfo').textContent = `9:16 · ${project.fps} fps`;
+  $('workspaceName').textContent = project.name;
   highlightCue();
   $('montageFrame').max = montageFrames()-1;
   rulerTicks();
@@ -1787,7 +1788,8 @@ function updateCounter() {
 }
 
 function updatePlay() {
-  $('play').textContent = video.paused ? 'Смотреть' : 'Пауза';
+  $('playLabel').textContent = video.paused ? 'Смотреть' : 'Пауза';
+  $('play').dataset.playing = String(!video.paused);
 }
 
 async function seek(seconds, refresh = false) {

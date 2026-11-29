@@ -409,7 +409,8 @@ module MotionGate
 
     def state_for_ui
       state, rendered, undo, can_redo = @lock.synchronize { [@state, @rendered, !@history.empty?, !@future.empty?] }
-      state.merge('panel_boxes' => panel_boxes(state.fetch('timeline')),
+      state.merge('name' => File.basename(@file, '.json'),
+                  'panel_boxes' => panel_boxes(state.fetch('timeline')),
                   'duration' => @sequence.seconds(@sequence.frame_count(state)), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
                   'profiles' => PROFILES, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
                   'media' => @sequence.view(state), 'sequence_active' => @sequence.active?(state),
