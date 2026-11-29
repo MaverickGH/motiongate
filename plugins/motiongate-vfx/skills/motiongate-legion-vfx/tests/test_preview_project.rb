@@ -139,7 +139,10 @@ class PreviewProjectTest < Minitest::Test
                  captions: caption_path, project: File.join(dir, 'project.json'),
                  python: ENV.fetch('MOTIONGATE_PYTHON', 'python3'), fps: 30, width: 180}
       project = MotionGate::PreviewProject.new(options, dir)
-      project.edit(0, {'kind' => 'clip-split', 'id' => 'source', 'at' => 1})
+      assert_raises(MotionGate::InvalidEdit) do
+        project.edit(0, {'kind' => 'clip-split', 'id' => 'source', 'at_frame' => 30.5})
+      end
+      project.edit(0, {'kind' => 'clip-split', 'id' => 'source', 'at_frame' => 30})
       copy = project.state_for_ui.dig('media','clips',1,'id')
       project.edit(1, {'kind' => 'clip-trim', 'id' => copy, 'in' => 1, 'out' => 2})
       project.edit(2, {'kind' => 'clip-move', 'id' => copy, 'index' => 0})

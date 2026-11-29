@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 2.7 · Редактор превью</title>
+  <title>MotionGate 2.8 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.7</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.8</span></div>
     <div class="platform" role="group" aria-label="Направляющие">
       <button type="button" data-guide="reels" aria-pressed="true">Reels</button>
       <button type="button" data-guide="shorts" aria-pressed="false">Shorts</button>
@@ -97,6 +97,37 @@
       </details>
       <section class="timeline" aria-label="Видеомонтаж">
         <h2>Клипы и склейки</h2>
+        <div class="precision-controls">
+          <button id="previousFrame" type="button" aria-label="Предыдущий кадр">−1 кадр</button>
+          <button id="nextFrame" type="button" aria-label="Следующий кадр">+1 кадр</button>
+          <label>Кадр <input id="montageFrame" type="number" min="0" step="1" value="0"></label>
+          <label>Масштаб
+            <select id="montageZoom"><option value="1">Весь монтаж</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select>
+          </label>
+          <label class="precision-snap"><input id="montageSnap" type="checkbox" checked> Привязка</label>
+        </div>
+        <div id="montage" class="precision-montage">
+          <div class="precision-labels" aria-hidden="true"><span>Время</span><span>Клипы</span><span>CAPS</span><span>Речь</span><span>Музыка</span><span>Эффекты</span></div>
+          <div id="montageScroll" class="precision-scroll">
+            <div id="montageScale" class="precision-scale">
+              <div id="montageRuler" class="precision-ruler"></div>
+              <div id="montageClips" class="precision-clips"></div>
+              <div id="montageCaps" class="precision-caps"></div>
+              <canvas id="waveVoice" class="precision-wave" aria-label="Звуковая волна речи"></canvas>
+              <canvas id="waveMusic" class="precision-wave" aria-label="Звуковая волна музыки"></canvas>
+              <canvas id="waveSfx" class="precision-wave" aria-label="Звуковая волна эффектов"></canvas>
+              <div class="precision-head" aria-hidden="true"></div>
+              <div id="snapGuide" class="precision-guide" hidden aria-hidden="true"></div>
+            </div>
+          </div>
+        </div>
+        <output id="trimStatus" class="quiet" aria-live="polite"></output>
+        <div class="precision-controls precision-audio">
+          <button id="checkPeaks" type="button">Проверить пики</button>
+          <output id="peakStatus" aria-live="polite"></output>
+          <button id="firstPeak" type="button" hidden>К первому перегрузу</button>
+          <output id="trackPeaks" class="quiet"></output>
+        </div>
         <fieldset id="clipTools" class="showcaseGroup">
           <details class="delivery">
             <summary>Добавить клип</summary>

@@ -68,3 +68,5 @@ ruby skills/motiongate-legion-vfx/scripts/preview_editor.rb \
 ```
 
 На демо используется нарисованный объект и синтезированная реплика. [Документация редактора](skills/motiongate-legion-vfx/references/preview-editor.md).
+
+В 2.8 добавлены покадровая обрезка и масштаб таймлайна, привязка к курсору, склейкам и границам CAPS, звуковые волны трёх дорожек и проверка пиков микса до лимитера. [Управление таймлайном](skills/motiongate-legion-vfx/references/preview-editor.md#покадровая-обрезка-и-проверка-звука).

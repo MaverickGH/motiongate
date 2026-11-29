@@ -69,6 +69,8 @@ python skills/motiongate-legion-vfx/scripts/reference_motion.py --demo \
   --captions examples/gallery-captions.json --width 720 --output showcase.mp4
 ```
 
+Version 2.8 adds frame steps and clip-edge trimming, snapping to the cursor, cuts and CAPS boundaries, and waveforms and pre-limiter sample peak checks for the mix.
+
 The [Ruby editor](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md) handles clip assembly, voice/music/effects tracks, CAPS timing and VFX keyframes. It saves checkpoints and bundles a portable project ZIP. The [2.7 release](https://github.com/MaverickGH/motiongate/releases/tag/v2.7.0) includes a skill ZIP and a recorded nonpersonal editor walkthrough.
 
 Release 2.3 introduced a tool to compare two or three cuts of the same beat with matching audio and frames. It added a fixed presenter crop for split shots, per-scene caption placement, and large marks on a perspective orbit.

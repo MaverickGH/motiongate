@@ -72,6 +72,7 @@ function setBusy(value) {
     $(id).disabled = value || beforeMode;
   }
   $('compare').disabled = value || !current?.has_before;
+  trimButtons();
 }
 
 async function run(work) {
@@ -686,6 +687,308 @@ function mediaButton(text, action) {
   return button;
 }
 
+const audioWaves = {voice:'waveVoice', music:'waveMusic', sfx:'waveSfx'};
+let draftEdge;
+let audioAnalysis;
+let audioRequest = 0;
+let audioReady;
+let montageClips = [];
+let snapPoints = [];
+const montageScale = $('montageScale');
+const montageScroll = $('montageScroll');
+
+function montageFrames() {
+  return Math.round(project.duration*project.fps);
+}
+
+function frameAt(seconds) {
+  return Math.round(seconds*project.fps);
+}
+
+function cursorFrame() {
+  return Math.min(montageFrames()-1, frameAt(time));
+}
+
+function framePercent(frame) {
+  return `${100*frame/montageFrames()}%`;
+}
+
+function seekFrame(frame) {
+  const target = Math.max(0, Math.min(montageFrames()-1, frame));
+  return seek(target/project.fps);
+}
+
+function montageCursor() {
+  const frame = cursorFrame();
+  montageScale.style.setProperty('--montage-cursor', framePercent(frame));
+  if (document.activeElement !== $('montageFrame')) $('montageFrame').value = frame;
+}
+
+function trimButtons() {
+  if (!project) return;
+  const frame = cursorFrame();
+  $('previousFrame').disabled = busy || frame === 0;
+  $('nextFrame').disabled = busy || frame === montageFrames()-1;
+  $('montageFrame').disabled = busy;
+  $('checkPeaks').disabled = busy || Boolean(audioReady);
+  for (const grip of $('montageClips').querySelectorAll('button')) grip.disabled = busy || beforeMode;
+}
+
+function frameClick(frame) {
+  run(async () => {
+    await seekFrame(frame);
+    const left = frame / montageFrames() * montageScale.clientWidth;
+    if (left < montageScroll.scrollLeft || left > montageScroll.scrollLeft+montageScroll.clientWidth-2) {
+      montageScroll.scrollLeft = left-montageScroll.clientWidth/2;
+    }
+  });
+}
+
+function rulerTicks() {
+  const ruler = $('montageRuler');
+  const pieces = document.createDocumentFragment();
+  const rough = montageFrames() * 75 / Math.max(1,montageScale.clientWidth);
+  const order = 10 ** Math.floor(Math.log10(Math.max(1,rough)));
+  const step = ([1,2,5,10].find((n) => n*order >= rough) || 1) * order;
+  for (let frame = 0; frame < montageFrames(); frame += step) {
+    const tick = document.createElement('span');
+    tick.className = 'precision-tick';
+    tick.style.left = framePercent(frame);
+    tick.textContent = step < project.fps ? `${frame} к` : clock(frame/project.fps);
+    pieces.append(tick);
+  }
+  ruler.replaceChildren(pieces);
+}
+
+function rangeBlock(className, start, end) {
+  const element = document.createElement('div');
+  element.className = className;
+  element.style.left = framePercent(start);
+  element.style.width = framePercent(end-start);
+  return element;
+}
+
+function syncPrecision() {
+  $('trimStatus').textContent = '';
+  let offset = 0;
+  montageClips = project.media.clips.map((clip) => {
+    const entry = {...clip, start:offset, end:offset+clip.out-clip.in};
+    offset = entry.end;
+    return entry;
+  });
+  const boundary = (seconds) => Math.ceil(seconds*project.fps-1e-7);
+  const cues = project.captions.map((cue) => ({...cue, start:boundary(cue.start), end:boundary(cue.end)}));
+  snapPoints = [
+    ...montageClips.map(({start}) => ({frame:start, label:'Склейка'})), {frame:offset, label:'Конец монтажа'},
+    ...cues.flatMap(({start,end}) => [{frame:start,label:'Начало CAPS'}, {frame:end,label:'Конец CAPS'}])
+  ];
+  $('montageClips').replaceChildren(...montageClips.map((clip) => {
+    const bar = rangeBlock('precision-clip', clip.start, clip.end);
+    bar.dataset.clip = clip.id;
+    bar.title = `${clip.label} · кадры исходника ${clip.in}–${clip.out-1}`;
+    bar.textContent = clip.label;
+    for (const [edge,label] of [['in','Вход'], ['out','Выход']]) {
+      const grip = document.createElement('button');
+      grip.type = 'button';
+      grip.className = 'precision-edge';
+      grip.dataset.edge = edge;
+      grip.title = `${label} · ${clip[edge]} кадр исходника`;
+      grip.setAttribute('aria-label', `${label} клипа ${clip.label}`);
+      grip.addEventListener('pointerdown', (event) => beginTrim(event, clip, edge));
+      grip.addEventListener('keydown', (event) => stepTrim(event, clip, edge));
+      grip.addEventListener('click', (event) => event.stopPropagation());
+      bar.append(grip);
+    }
+    return bar;
+  }));
+  $('montageCaps').replaceChildren(...cues.map((cue) => {
+    const element = rangeBlock('precision-cue', cue.start, Math.max(cue.start+1,cue.end));
+    element.textContent = cue.text;
+    return element;
+  }));
+  $('montageFrame').max = montageFrames()-1;
+  rulerTicks();
+  loadWaves();
+}
+
+function frameFromPointer(event) {
+  const rect = montageScale.getBoundingClientRect();
+  return Math.round((event.clientX-rect.left)/rect.width*montageFrames());
+}
+
+function trimBounds(clip, edge) {
+  return edge === 'in' ? [0, clip.out-1] : [clip.in+1, clip.frames];
+}
+
+function beginTrim(event, clip, edge) {
+  if (busy || beforeMode || event.button !== 0) return;
+  event.preventDefault();
+  const grip = event.currentTarget;
+  video.pause();
+  updatePlay();
+  draftEdge = {clip, edge, pointer:event.pointerId, x:event.clientX, original:clip[edge], target:clip[edge]};
+  grip.setPointerCapture(event.pointerId);
+}
+
+function trimMove(event) {
+  const draft = draftEdge;
+  if (!draft || event.pointerId !== draft.pointer) return;
+  const {clip, edge, original, x} = draft;
+  const scale = montageFrames()/montageScale.clientWidth;
+  if (Math.abs(event.clientX-x) < 2 && !draft.moved) return;
+  draft.moved = true;
+  const delta = Math.round((event.clientX-x)*scale);
+  const timelineEdge = edge === 'in' ? clip.start : clip.end;
+  const [low,high] = trimBounds(clip, edge);
+  const candidate = Math.max(low, Math.min(high, original+delta));
+  const cursor = timelineEdge+candidate-original;
+  const threshold = scale*8;
+  const points = [{frame:cursorFrame(),label:'Курсор'}, ...snapPoints];
+  const snap = $('montageSnap').checked && !event.altKey ? points.reduce((best, point) => {
+    const distance = Math.abs(point.frame-cursor);
+    const source = original+point.frame-timelineEdge;
+    if (distance > threshold || source < low || source > high) return best;
+    return !best || distance < best.distance ? {...point, distance, source} : best;
+  }, null) : null;
+  draft.target = snap?.source ?? candidate;
+  $('snapGuide').hidden = false;
+  $('snapGuide').style.left = framePercent(Math.max(0, Math.min(montageFrames(), timelineEdge+draft.target-original)));
+  $('trimStatus').textContent = `${edge === 'in' ? 'Вход' : 'Выход'} · кадр исходника ${draft.target}${snap ? ` · ${snap.label}` : ''}`;
+}
+
+function saveTrim(clip, edge, target, keepFocus = false) {
+  const edit = {kind:'clip-trim', id:clip.id, in_frame:clip.in, out_frame:clip.out};
+  edit[`${edge}_frame`] = target;
+  const nextCut = edge === 'in' ? clip.start : clip.start+target-clip.in;
+  run(async () => {
+    await commit(edit, nextCut/project.fps);
+    $('trimStatus').textContent = `${edge === 'in' ? 'Вход' : 'Выход'} · кадр исходника ${target}`;
+    if (keepFocus) {
+      const grip = $('montageClips').querySelector(`[data-clip="${CSS.escape(clip.id)}"] [data-edge="${edge}"]`);
+      grip.disabled = false;
+      grip.focus({preventScroll:true});
+    }
+  });
+}
+
+function endTrim(event) {
+  const draft = draftEdge;
+  if (!draft || event.pointerId !== draft.pointer) return;
+  draftEdge = null;
+  $('snapGuide').hidden = true;
+  if (event.type === 'pointerup' && draft.target !== draft.original) saveTrim(draft.clip, draft.edge, draft.target);
+  else $('trimStatus').textContent = '';
+}
+
+function stepTrim(event, clip, edge) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  if (busy || beforeMode) return;
+  const [low,high] = trimBounds(clip, edge);
+  const target = Math.max(low, Math.min(high, clip[edge]+(event.key === 'ArrowLeft' ? -1 : 1)));
+  if (target !== clip[edge]) saveTrim(clip,edge,target,true);
+}
+
+montageScale.addEventListener('pointermove', trimMove);
+for (const name of ['pointerup','pointercancel','lostpointercapture']) montageScale.addEventListener(name, endTrim);
+montageScale.addEventListener('click', (event) => {
+  if (!busy && project && !event.target.closest('button')) frameClick(frameFromPointer(event));
+});
+$('previousFrame').addEventListener('click', () => frameClick(cursorFrame()-1));
+$('nextFrame').addEventListener('click', () => frameClick(cursorFrame()+1));
+$('montageFrame').addEventListener('change', (event) => {
+  if (event.target.validity.valid && Number.isInteger(event.target.valueAsNumber)) frameClick(event.target.valueAsNumber);
+  else event.target.value = cursorFrame();
+});
+$('montageZoom').addEventListener('change', () => {
+  montageScale.style.width = `${100*Number($('montageZoom').value)}%`;
+  montageScroll.scrollLeft = cursorFrame()/montageFrames()*montageScale.clientWidth-montageScroll.clientWidth/2;
+  rulerTicks();
+  drawWaves();
+});
+
+function drawWaves() {
+  if (!project) return;
+  const left = montageScroll.scrollLeft;
+  const width = montageScroll.clientWidth;
+  const fullWidth = montageScale.clientWidth;
+  if (!width || !fullWidth) return;
+  for (const [role,id] of Object.entries(audioWaves)) {
+    const canvas = $(id);
+    // Paint only the viewport so a zoomed timeline never allocates a huge canvas.
+    canvas.style.width = `${width}px`;
+    canvas.style.transform = `translateX(${left}px)`;
+    canvas.width = width;
+    canvas.height = canvas.clientHeight;
+    const context = canvas.getContext('2d');
+    const center = canvas.height/2;
+    context.fillStyle = '#393548';
+    context.fillRect(0,center,width,1);
+    if (!audioAnalysis) continue;
+    const {bins} = audioAnalysis.tracks[role];
+    const step = project.duration/audioAnalysis.step/fullWidth;
+    for (let x = 0; x < width; x++) {
+      let peak = 0;
+      const begin = Math.floor((left+x)*step);
+      const end = Math.min(bins.length, Math.ceil((left+x+1)*step));
+      for (let i = begin; i < end; i++) peak = Math.max(peak,bins[i]);
+      if (!peak) continue;
+      const height = Math.max(1, Math.min(1,peak)*(center-1));
+      context.fillStyle = peak >= 1 ? '#ff846f' : '#a79ce7';
+      context.fillRect(x,center-height,1,2*height);
+    }
+  }
+}
+
+function dbLabel(peak) {
+  return peak === null ? '−∞ dBFS' : `${peak.toFixed(2)} dBFS`;
+}
+
+function loadWaves() {
+  const request = ++audioRequest;
+  const revision = project.revision;
+  audioAnalysis = null;
+  drawWaves();
+  $('firstPeak').hidden = true;
+  $('trackPeaks').textContent = '';
+  $('peakStatus').textContent = 'Читаю звук…';
+  $('peakStatus').dataset.over = 'false';
+  $('checkPeaks').disabled = true;
+  audioReady = api('/api/audio-analysis', {revision}).then((analysis) => {
+    if (request !== audioRequest || analysis.revision !== project.revision) return;
+    audioAnalysis = analysis;
+    drawWaves();
+    $('peakStatus').textContent = 'Звуковые волны готовы';
+  }).catch((error) => {
+    if (request === audioRequest) $('peakStatus').textContent = error.message;
+  }).finally(() => {
+    if (request !== audioRequest) return;
+    audioReady = null;
+    trimButtons();
+  });
+  return audioReady;
+}
+
+$('checkPeaks').addEventListener('click', async () => {
+  if (!audioAnalysis) await loadWaves();
+  if (!audioAnalysis) return;
+  const {master,voice,music,sfx} = audioAnalysis.tracks;
+  $('peakStatus').dataset.over = String(master.over_bins > 0);
+  $('peakStatus').textContent = `Микс до лимитера · ${dbLabel(master.peak_db)} · ${master.over_bins ? 'есть перегруз' : 'без перегруза'}`;
+  $('trackPeaks').textContent = `Речь ${dbLabel(voice.peak_db)} · музыка ${dbLabel(music.peak_db)} · эффекты ${dbLabel(sfx.peak_db)}`;
+  $('firstPeak').hidden = master.over_bins === 0;
+});
+$('firstPeak').addEventListener('click', () => {
+  const index = audioAnalysis?.tracks.master.first_over;
+  if (Number.isInteger(index)) frameClick(Math.floor(index*audioAnalysis.step*project.fps));
+});
+montageScroll.addEventListener('scroll', drawWaves);
+new ResizeObserver(() => {
+  if (!project) return;
+  rulerTicks();
+  drawWaves();
+}).observe(montageScroll);
+
 function clipRow(clip, index, offset) {
   const row = document.createElement('li');
   const duration = (clip.out-clip.in)/project.fps;
@@ -710,7 +1013,7 @@ function clipRow(clip, index, offset) {
   const later = mediaButton('↓ Позже', () => move(index+1));
   later.disabled = index === project.media.clips.length-1;
   const split = mediaButton('Разрезать у курсора', () => run(() => commit({kind:'clip-split', id:clip.id,
-    at:clip.in/project.fps+time-offset}, time)));
+    at_frame:clip.in+cursorFrame()-frameAt(offset)}, time)));
   const remove = mediaButton('Удалить клип', () => run(() => commit({kind:'clip-delete', id:clip.id}, offset)));
   remove.disabled = project.media.clips.length === 1;
   buttons.append(apply, earlier, later, split, remove);
@@ -742,6 +1045,7 @@ function syncMedia() {
     return row;
   }));
   syncTracks();
+  syncPrecision();
 }
 
 $('addClip').addEventListener('submit', (event) => {
@@ -1242,6 +1546,8 @@ $('exportMp4').addEventListener('click', async () => {
 function updateCounter() {
   $('counter').textContent = `${clock(time)} / ${clock(project.duration)}`;
   $('seek').value = time;
+  montageCursor();
+  trimButtons();
   $('timelineTracks').style.setProperty('--playhead', `${100*time/project.duration}%`);
 }
 
@@ -1251,11 +1557,11 @@ function updatePlay() {
 
 async function seek(seconds, refresh = false) {
   if (refresh || !mediaDuration) syncMedia();
-  time = Math.max(0, Math.min(project.duration - 1 / project.fps, seconds));
+  time = Math.max(0, Math.min((montageFrames()-1)/project.fps, seconds));
   video.pause();
   updatePlay();
   updateCounter();
-  const chunk = Math.floor(time / project.chunk_seconds);
+  const chunk = Math.floor((time + 1e-8) / project.chunk_seconds);
   if (beforeMode) setComparison(false);
   if (refresh || !current || current.chunk !== chunk) {
     message(`Готовлю ${clock(chunk * project.chunk_seconds)}…`);

@@ -18,6 +18,7 @@ module MotionGate
       @source, @mask, @frames, @fps, @cache = source, mask, frames, fps, cache
       @media_root = File.join(File.dirname(project_file), "#{File.basename(project_file, '.json')}-media")
       @conform_lock = Mutex.new
+      @audio_lock = Mutex.new
     end
 
     def active?(state)
@@ -95,8 +96,8 @@ module MotionGate
                   'captions' => captions(data.fetch('captions', []), seconds(frames))}
       when 'clip-trim'
         clip = find(clips, data.fetch('id'))
-        left = frame(data.fetch('in'), clip.fetch('frames'))
-        right = frame(data.fetch('out'), clip.fetch('frames'))
+        left = edit_frame(data, 'in', clip.fetch('frames'))
+        right = edit_frame(data, 'out', clip.fetch('frames'))
         raise InvalidEdit, 'Конец клипа должен быть после начала' unless right > left
 
         clip.merge!('in' => left, 'out' => right)
@@ -109,7 +110,7 @@ module MotionGate
         clips.insert(index, clip)
       when 'clip-split'
         clip = find(clips, data.fetch('id'))
-        at = frame(data.fetch('at'), clip.fetch('frames'))
+        at = edit_frame(data, 'at', clip.fetch('frames'))
         raise InvalidEdit, 'Поставьте курсор внутри клипа' unless clip['in'] < at && at < clip['out']
 
         copy = clip.merge('in' => at, 'id' => SecureRandom.hex(8))
@@ -181,6 +182,25 @@ module MotionGate
         end
       end
       [source, matte]
+    end
+
+    def audio_analysis(state)
+      sequence = state['sequence'] || seed(state)
+      layout = sequence.fetch('clips').map { |clip| clip.reject { |key, _| %w[label captions mask].include?(key) } }
+      files = layout.map { |clip| clip_path(clip) }
+      files.concat(sequence.fetch('tracks').values.flat_map { |track| track.fetch('items').map { |item| media(item.fetch('file')) } })
+      stamp = files.uniq.map { |path| stat = File.stat(path); [path, stat.mtime.to_f, stat.size] }
+      key = Digest::SHA256.hexdigest(JSON.generate([layout, sequence['tracks'], state.fetch('timeline')['source_audio'], stamp]))
+      @audio_lock.synchronize do
+        if @audio_key != key
+          @audio_analysis = Dir.mktmpdir('audio-', @cache) do |temp|
+            paths = (TRACKS + ['master']).map { |role| File.join(temp, "#{role}.pcm") }
+            analyze_audio(state.merge('sequence' => sequence), paths)
+          end
+          @audio_key = key
+        end
+        @audio_analysis
+      end
     end
 
     private
@@ -259,6 +279,16 @@ module MotionGate
     def frame(value, max)
       numeric(value, 0, seconds(max)+0.00001)
       (value * @fps).round
+    end
+
+    def edit_frame(data, name, max)
+      field = "#{name}_frame"
+      return frame(data.fetch(name), max) unless data.key?(field)
+
+      value = data.fetch(field)
+      raise InvalidEdit, 'Нужен целый номер кадра в пределах клипа' unless value.is_a?(Integer) && value.between?(0, max)
+
+      value
     end
 
     def audio_edit(state, tracks, data)
@@ -358,19 +388,12 @@ module MotionGate
         input.concat(['-i', path])
         index
       end
-      sample_count = ->(time) { (time * 48_000).round }
-      silence = 'anullsrc=r=48000:cl=stereo'
-      format = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo'
       size = "scale=#{width}:#{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=#{width}:#{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
       timing = "fps=#{@fps},tpad=stop_mode=clone:stop_duration=1"
-      base_audio = state.fetch('timeline').fetch('source_audio', {})
-      base_gain = base_audio['mute'] || tracks['voice']['mute'] ? 0 :
-        db(base_audio.fetch('gain_db', 0)+tracks['voice']['gain_db'])
-      ranges.each_with_index do |(clip, offset), index|
+      natives = ranges.each_with_index.map do |(clip, _offset), index|
         left = seconds(clip['in'])
         count = clip['out']-clip['in']
-        native = clip_path(clip)
-        n = add.call(native, left)
+        n = add.call(clip_path(clip), left)
         filters << "[#{n}:V:0]#{timing},trim=end_frame=#{count},setpts=N/#{@fps}/TB,#{size},format=yuv420p[v#{index}]"
         if (mask = mask_path(clip))
           m = add.call(mask, left)
@@ -378,45 +401,112 @@ module MotionGate
         else
           filters << "color=black:s=#{width}x#{height}:r=#{@fps},trim=end_frame=#{count},format=gray[m#{index}]"
         end
-        samples = sample_count.call(seconds(offset+count))-sample_count.call(seconds(offset))
-        source = probe(native)['audio'] ? "[#{n}:a:0]#{format}" : silence
-        filters << "#{source},apad,atrim=end_sample=#{samples},asetpts=N/SR/TB,volume=#{base_gain}[a#{index}]"
+        n
       end
       count = ranges.length
-      %w[v m a].each do |role|
+      %w[v m].each do |role|
         labels = count.times.map { |i| "[#{role}#{i}]" }.join
-        concat = role == 'a' ? 'v=0:a=1' : 'v=1:a=0'
-        filters << "#{labels}concat=n=#{count}:#{concat}[#{role}base]"
+        filters << "#{labels}concat=n=#{count}:v=1:a=0[#{role}base]"
       end
-      mixed = ['[abase]']
-      tracks.each do |_role, track|
-        next if track['mute']
-
-        track.fetch('items').each do |item|
-          mapping = audio_range(item, ranges, seconds(total))
-          next unless mapping
-
-          at, cut, length = mapping
-          n = add.call(media(item['file']))
-          start = sample_count.call(item['in'])
-          ending = sample_count.call(item['out'])
-          filter = "[#{n}:a:0]#{format},atrim=start_sample=#{start}:end_sample=#{ending},asetpts=N/SR/TB"
-          filter += ",afade=t=in:st=0:d=#{precise(item['fade_in'])}" if item['fade_in'].positive?
-          filter += ",afade=t=out:st=#{precise(item['out']-item['in']-item['fade_out'])}:d=#{precise(item['fade_out'])}" if item['fade_out'].positive?
-          filter += ",atrim=start_sample=#{sample_count.call(cut)}:end_sample=#{sample_count.call(cut+length)},asetpts=N/SR/TB"
-          filter += ",volume=#{db(track['gain_db']+item['gain_db'])},adelay=#{sample_count.call(at)}S:all=1"
-          tag = "[mix#{mixed.length}]"
-          filters << filter+tag
-          mixed << tag
-        end
-      end
-      filters << "#{mixed.join}amix=inputs=#{mixed.length}:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[aout]"
+      stems = audio_filters(state, ranges, total, natives, add, filters)
+      filters << "#{stems.values.join}amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[aout]"
       command = ['ffmpeg', '-v', 'error', '-nostdin', '-filter_complex_threads', '2', *input,
                  '-filter_complex', filters.join(';'), '-map', '[vbase]', '-map', '[aout]',
                  '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-threads', '2',
                  '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-y', output, '-map', '[mbase]', '-c:v', 'ffv1', '-threads', '2', '-y', matte]
       _, diagnostic, status = Open3.capture3(*command)
       raise RenderFailure, "Не удалось собрать монтаж: #{diagnostic}" unless status.success?
+    end
+
+    def audio_filters(state, ranges, total, natives, add, filters)
+      source_audio = state.fetch('timeline').fetch('source_audio', {})
+      tracks = state.fetch('sequence').fetch('tracks')
+      voice = tracks.fetch('voice')
+      gain = source_audio['mute'] || voice['mute'] ? 0 : db(source_audio.fetch('gain_db', 0)+voice['gain_db'])
+      silence = 'anullsrc=r=48000:cl=stereo'
+      format = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo'
+      samples = ->(time) { (time * 48_000).round }
+      length = samples.call(seconds(total))
+      ranges.each_with_index do |(clip, offset), index|
+        count = clip['out']-clip['in']
+        clip_samples = samples.call(seconds(offset+count))-samples.call(seconds(offset))
+        source = probe(clip_path(clip))['audio'] ? "[#{natives[index]}:a:0]#{format}" : silence
+        filters << "#{source},apad,atrim=end_sample=#{clip_samples},asetpts=N/SR/TB,volume=#{gain}[a#{index}]"
+      end
+      filters << "#{ranges.each_index.map { |i| "[a#{i}]" }.join}concat=n=#{ranges.length}:v=0:a=1[abase]"
+      TRACKS.to_h do |role|
+        track = tracks.fetch(role)
+        base = role == 'voice' ? '[abase]' : "[#{role}base]"
+        filters << "#{silence},atrim=end_sample=#{length}[#{role}base]" unless role == 'voice'
+        parts = [base]
+        unless track['mute']
+          track.fetch('items').each do |item|
+            mapping = audio_range(item, ranges, seconds(total))
+            next unless mapping
+
+            at, cut, duration = mapping
+            n = add.call(media(item['file']))
+            filter = "[#{n}:a:0]#{format},atrim=start_sample=#{samples.call(item['in'])}:end_sample=#{samples.call(item['out'])},asetpts=N/SR/TB"
+            filter += ",afade=t=in:st=0:d=#{precise(item['fade_in'])}" if item['fade_in'].positive?
+            filter += ",afade=t=out:st=#{precise(item['out']-item['in']-item['fade_out'])}:d=#{precise(item['fade_out'])}" if item['fade_out'].positive?
+            filter += ",atrim=start_sample=#{samples.call(cut)}:end_sample=#{samples.call(cut+duration)},asetpts=N/SR/TB"
+            filter += ",volume=#{db(track['gain_db']+item['gain_db'])},adelay=#{samples.call(at)}S:all=1"
+            tag = "[#{role}#{parts.length}]"
+            filters << filter+tag
+            parts << tag
+          end
+        end
+        filters << "#{parts.join}amix=inputs=#{parts.length}:duration=first:normalize=0[#{role}]"
+        [role, "[#{role}]"]
+      end
+    end
+
+    def analyze_audio(state, paths)
+      clip_ranges = ranges(state)
+      total = frame_count(state)
+      input = []
+      filters = []
+      add = lambda do |path, seek = 0|
+        index = input.count('-i')
+        input.concat(['-threads', '2', '-protocol_whitelist', 'file,pipe'])
+        input.concat(['-ss', precise(seek)]) if seek.positive?
+        input.concat(['-i', path])
+        index
+      end
+      natives = clip_ranges.map { |clip, _| add.call(clip_path(clip), seconds(clip['in'])) }
+      stems = audio_filters(state, clip_ranges, total, natives, add, filters)
+      stems.each { |role, tag| filters << "#{tag}asplit=2[show#{role}][mix#{role}]" }
+      filters << "#{TRACKS.map { |role| "[mix#{role}]" }.join}amix=inputs=3:duration=first:normalize=0[master]"
+      outputs = TRACKS.zip(paths).flat_map { |role, path| ['-map', "[show#{role}]", '-f', 'f32le', path] }
+      outputs.concat(['-map', '[master]', '-f', 'f32le', paths.last])
+      _, error, status = Open3.capture3('ffmpeg', '-v', 'error', '-nostdin', '-filter_complex_threads', '2',
+                                       *input, '-filter_complex', filters.join(';'), *outputs)
+      raise RenderFailure, "Не удалось проверить звук: #{error}" unless status.success?
+
+      # About 100 measurements per second, bounded for long edits. Include both channels.
+      bin = [480, (seconds(total)*48_000/24_000).ceil].max
+      measured = (TRACKS + ['master']).zip(paths).to_h { |role, path| [role, audio_bins(path, bin)] }
+      {'step' => bin.fdiv(48_000), 'tracks' => measured}
+    end
+
+    def audio_bins(path, bin)
+      values = []
+      peak = 0.0
+      over = 0
+      first_over = nil
+      File.open(path, 'rb') do |file|
+        while (bytes = file.read(bin * 8))
+          low, high = bytes.unpack('e*').minmax
+          amplitude = [low.abs, high.abs].max
+          peak = [amplitude, peak].max
+          if amplitude >= 1
+            first_over ||= values.length
+            over += 1
+          end
+          values << amplitude.round(4)
+        end
+      end
+      {'bins' => values, 'peak_db' => peak.positive? ? (20*Math.log10(peak)).round(2) : nil, 'over_bins' => over, 'first_over' => first_over}
     end
 
     def audio_range(item, ranges, duration)

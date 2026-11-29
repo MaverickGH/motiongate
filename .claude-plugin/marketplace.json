@@ -13,7 +13,7 @@
     {
       "name": "motiongate-vfx",
       "source": "./plugins/motiongate-vfx",
-      "description": "Legion VFX Suite 2.7: Ruby timeline editor, VFX library and keyframes, audio mixing and portable ZIP projects. Python + FFmpeg."
+      "description": "Legion VFX Suite 2.8: Ruby frame-accurate timeline, waveform and peak checks, VFX keyframes and portable ZIP projects. Python + FFmpeg."
     }
   ]
 }

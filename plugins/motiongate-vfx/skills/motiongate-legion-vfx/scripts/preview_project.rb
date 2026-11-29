@@ -417,6 +417,15 @@ module MotionGate
                   'recovered' => @recovered, 'checkpoints' => @store.checkpoints)
     end
 
+    def audio_analysis(revision)
+      state = @lock.synchronize do
+        raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
+
+        @state
+      end
+      @sequence.audio_analysis(state).merge('revision' => revision)
+    end
+
     def sidecar(key)
       @lock.synchronize { @state.fetch(key) }
     end
