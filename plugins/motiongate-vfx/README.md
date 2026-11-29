@@ -74,3 +74,5 @@ ruby skills/motiongate-legion-vfx/scripts/preview_editor.rb \
 [Релиз MotionGate 2.8 и ZIP со скиллами](https://github.com/MaverickGH/motiongate/releases/tag/v2.8.0)
 
 В 2.9 ключи VFX можно двигать и копировать прямо на таймлайне. В инспекторе для каждого исходящего участка доступны разгон, торможение и сила плавности.
+
+[Релиз MotionGate 2.9, демо и ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v2.9.0)

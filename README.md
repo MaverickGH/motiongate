@@ -2,13 +2,13 @@
 
 MotionGate combines a **local Ruby editor for vertical footage** with a **procedural animation plugin for Claude Code**. The editor brings clips, CAPS captions, VFX and audio into one workspace, with frame-accurate trimming and MP4 export.
 
-[Русская версия](README.ru.md) · [Published 2.8 release](https://github.com/MaverickGH/motiongate/releases/tag/v2.8.0) · [Editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
+[Русская версия](README.ru.md) · [Release 2.9](https://github.com/MaverickGH/motiongate/releases/tag/v2.9.0) · [Editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
 
-[![MotionGate 2.8 with preview, CAPS inspector and multitrack timeline](docs/images/workspace.png)](docs/images/workspace.png)
+[![Reference transfer in MotionGate 2.9](docs/images/reference-2.9-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v2.9.0/motiongate-2.9-reference-demo.mp4)
 
 ## Edit a vertical video
 
-Version 2.9 adds a VFX keyframe lane with direct retiming, Alt/Option-drag duplication and adjustable outgoing easing.
+Version 2.9 adds a VFX keyframe lane with direct retiming, Alt/Option-drag duplication and adjustable outgoing easing. The Reference tab suggests shot cuts, dips through black or white, zooms and rectangular inserts. Apply selected suggestions, then adjust the resulting clips, effects and keys on the timeline.
 
 - **Timeline.** Trim clip edges to the frame, reorder clips by dragging, and snap to the playhead, cuts or CAPS boundaries. Video, captions, VFX and audio share one ruler.
 - **CAPS and graphics.** Select a cue or effect on the timeline to edit its properties. Adjust caption size and placement, position graphics in the preview, and animate position, scale, rotation and opacity with keyframes.
@@ -19,11 +19,11 @@ Version 2.9 adds a VFX keyframe lane with direct retiming, Alt/Option-drag dupli
 | --- | --- |
 | [![VFX library and layer controls](docs/images/vfx.png)](docs/images/vfx.png) | [![Resolution and time range controls](docs/images/export.png)](docs/images/export.png) |
 
-The screenshots show the running editor with the bundled illustrated example. The editor and rendering run locally. Optional image generation uses a configured API key.
+The 2.9 demo uses real footage and a prepared reference with known edits. The VFX and export screenshots below use the bundled illustrated example. The editor and rendering run locally. Optional image generation uses a configured API key.
 
 ## Run the bundled example
 
-Use Ruby with WEBrick, Python 3.12, FFmpeg and FFprobe. Clone the repository or download the [skills ZIP](https://github.com/MaverickGH/motiongate/releases/download/v2.8.0/motiongate-vfx-suite-2.8.zip). Run these commands from `plugins/motiongate-vfx` in the clone or from the extracted kit root.
+Use Ruby with WEBrick, Python 3.12, FFmpeg and FFprobe. Clone the repository or download the [skills ZIP](https://github.com/MaverickGH/motiongate/releases/download/v2.9.0/motiongate-vfx-suite-2.9.zip). Run these commands from `plugins/motiongate-vfx` in the clone or from the extracted kit root.
 
 ```bash
 gem install webrick
@@ -38,6 +38,8 @@ ruby skills/motiongate-legion-vfx/scripts/preview_editor.rb \
   --timeline examples/edit-comparison/split.json \
   --project motiongate-demo.json
 ```
+
+For reference zoom and graphic analysis, use a Python environment where `import cv2` works. If OpenCV is absent, install `opencv-python-headless` in that environment.
 
 The editor opens in a browser on `127.0.0.1:8794`. Press **Space** to play or pause, **← / →** to step a frame, and **S** to split the selected clip at the playhead. To open an existing project, pass its JSON to `--project`. See the [editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md) for custom footage, autosave recovery and ZIP projects.
 
