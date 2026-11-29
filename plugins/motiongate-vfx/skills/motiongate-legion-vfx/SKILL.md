@@ -5,6 +5,8 @@ description: "Render source-led Legion video effects and measured captions from 
 
 # MotionGate · Legion compositor v2
 
+Use the [showcase variants](references/showcase.md) for staggered phone screens, a held address, animated diagrams and pictograms. The example runs in demo mode with bundled assets.
+
 Read [timeline-schema.md](references/timeline-schema.md) for the executable API and [expert-quality.md](references/expert-quality.md) for editorial/technical acceptance. The standard path is 2D/2.5D, 16 data-driven effect types, a supplied per-frame person matte, and measured CAPS captions. Real Legion v3 mark, Ubuntu Bold/Mono and licenses are bundled. Brand graphite #141519, coral #ff6559, cream #fff9ed, restrained mint #82c7c4. Keep official source assets recognizable.
 
 Tested environment: Python3.12, Pillow,numpy,MediaPipe; FFmpeg/ffprobe on PATH. Install the kit requirements in a separate environment. Run from this skill directory; input paths may be absolute.

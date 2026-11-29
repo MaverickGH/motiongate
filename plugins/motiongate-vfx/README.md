@@ -1,6 +1,6 @@
-# MotionGate · Legion VFX Suite 2.6
+# MotionGate · Legion VFX Suite 2.7
 
-17 скиллов: режиссура, подбор исходных материалов, крупные CAPS-субтитры, общий исполняемый backend и 13 семейств графики. Backend поддерживает 16 типов эффектов: glass, orbit, spotlight, panel, timeline, cta, kinetic, callout, transition, terminal, metrics, comparison, browser, diagram, notifications, focus.
+20 скиллов: режиссура, подбор исходных материалов, крупные CAPS-субтитры, общий исполняемый backend и 16 семейств графики. Backend поддерживает 16 типов эффектов: glass, orbit, spotlight, panel, timeline, cta, kinetic, callout, transition, terminal, metrics, comparison, browser, diagram, notifications, focus.
 
 Для технических роликов приоритет — настоящий интерфейс, код, оригинальные записи и данные, авторские векторные схемы. Сгенерированный арт необязателен; он не служит доказательством и не подставляется автоматически. Старые иллюстрации story-art относятся к отдельному сюжету о мошенничестве. В новом демонстрационном таймлайне они не используются.
 
@@ -48,3 +48,23 @@ API и профессиональные критерии: skills/motiongate-legi
 В 2.3 добавлены [выбор монтажного подхода и A/B-сравнение](skills/motiongate-legion-vfx/references/edit-approaches.md), фиксированный двухъярусный кадр с заданным кропом ведущего и крупные иконки в орбите. Скрипт сравнения создаёт отдельные MP4 и лист синхронных кадров, проверяет совпадение аудио и оставляет выбор за монтажёром.
 
 [Конвейер от исходника до MP4](skills/motiongate-legion-vfx/references/production-pipeline.md) описывает 10 инструментов и команды для подготовки речи, CAPS и сравнения монтажа. Готовый условный пример входит в папку `examples/edit-comparison`.
+
+[Витрина для роликов](skills/motiongate-legion-vfx/references/showcase.md) включает выезд телефонов, финал с крупным адресом, схемы с импульсами и набор векторных пиктограмм.
+
+
+В 2.7 редактор собирает монтаж из клипов, сохраняет тайминг CAPS на склейках, смешивает речь, музыку и эффекты и анимирует VFX по ключам. Переносимый ZIP включает исходники проекта и открывается из любой папки после распаковки. [Демо редактора и ZIP со скиллами](https://github.com/MaverickGH/motiongate/releases/tag/v2.7.0).
+
+## Запустить демо в редакторе
+
+Из корня комплекта после установки Python-зависимостей из `requirements.txt`, FFmpeg и Ruby с WEBrick:
+
+```bash
+ruby skills/motiongate-legion-vfx/scripts/preview_editor.rb \
+  --input examples/edit-comparison/source.mp4 \
+  --mask examples/edit-comparison/mask.mkv \
+  --captions examples/edit-comparison/captions.json \
+  --timeline examples/edit-comparison/split.json \
+  --project editor-demo/project.json
+```
+
+На демо используется нарисованный объект и синтезированная реплика. [Документация редактора](skills/motiongate-legion-vfx/references/preview-editor.md).

@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "asset_root": "showcase",
+  "effects": [
+    {
+      "type": "diagram", "variant": "signal-flow", "start": 0, "end": 3.2,
+      "title": "От запроса к игре", "full_stage": true,
+      "nodes": [
+        {"label": "Codex", "box": [76, 355, 486, 466], "icon": "prompt"},
+        {"label": "Claude Code", "box": [570, 355, 990, 466], "icon": "spark", "accent": "#ffae9c"},
+        {"label": "MCP / stdio", "box": [344, 598, 735, 684], "accent": "#ffae9c"},
+        {"label": "OpenGame Studio", "detail": "Node.js · npm", "box": [127, 808, 945, 964], "icon": "layers"}
+      ],
+      "edges": [
+        {"from": 0, "to": 2, "at": 0.18},
+        {"from": 1, "to": 2, "at": 0.28, "accent": "#ffae9c"},
+        {"from": 2, "to": 3, "at": 0.91, "accent": "#ffae9c"}
+      ]
+    },
+    {
+      "type": "panel", "variant": "icon-strip", "start": 0.65, "end": 3.2,
+      "title": "Действия с шаблоном",
+      "box": [76, 1016, 910, 1230],
+      "items": [
+        {"icon": "folder", "label": "Шаблон", "detail": "Выбрать", "at": 1.18},
+        {"icon": "remix", "label": "Ремикс", "detail": "Настроить", "at": 1.52},
+        {"icon": "target", "label": "Тест", "detail": "Запустить", "at": 1.86}
+      ]
+    },
+    {
+      "type": "browser", "variant": "phone-showcase", "start": 3.2, "end": 9.4,
+      "title": "PWN THE GALAXY", "background": "phone-stage.webp",
+      "screens": [
+        {"image": "map.webp", "label": "Карта", "icon": "map", "at": 3.2},
+        {"image": "missions.webp", "label": "Миссии", "icon": "target", "at": 4.17},
+        {"image": "articles.webp", "label": "Статьи", "icon": "page", "at": 5.14}
+      ]
+    },
+    {
+      "type": "cta", "variant": "address-hold", "start": 6.6, "end": 9.4,
+      "z_index": 1, "url": "pwnthegalaxy.app", "subtitle": "КИБЕРБЕЗОПАСНОСТЬ И AI"
+    }
+  ]
+}

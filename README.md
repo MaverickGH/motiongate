@@ -5,7 +5,7 @@ A Claude Code plugin marketplace with two complementary tools for making video *
 | Plugin | What it does | Stack |
 |---|---|---|
 | **`motiongate`** | Generates short animations **entirely from code** — one deterministic `<canvas>` drawn frame by frame, rendered to MP4. Explainers, histories, motion-graphics intros. | Node · Playwright · ffmpeg |
-| **`motiongate-vfx`** (Legion VFX Suite 2.6) | Adds graphics **over real footage** — 16 effect types, person-mask compositing, reference-motion, and large CAPS captions timed from a transcript. | Python 3.12 · ffmpeg |
+| **`motiongate-vfx`** (Legion VFX Suite 2.7) | Adds graphics **over real footage** — 16 effect types, person-mask compositing, reference-motion, and large CAPS captions timed from a transcript. | Python 3.12 · ffmpeg |
 
 Both are deterministic and self-reviewing: a program draws every frame, so **text is crisp, numbers are right, and the same input always gives the same video**. By **MaverickGH**. MIT.
 
@@ -69,7 +69,7 @@ python skills/motiongate-legion-vfx/scripts/reference_motion.py --demo \
   --captions examples/gallery-captions.json --width 720 --output showcase.mp4
 ```
 
-The [local preview editor](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md) splits, merges and retimes CAPS while preserving word timestamps. Select, drag or resize panels in the preview, undo saved changes, and compare two versions at the same timecode. The editor checks headroom and face overlap and re-renders four-second windows.
+The [Ruby editor](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md) handles clip assembly, voice/music/effects tracks, CAPS timing and VFX keyframes. It saves checkpoints and bundles a portable project ZIP. The [2.7 release](https://github.com/MaverickGH/motiongate/releases/tag/v2.7.0) includes a skill ZIP and a recorded nonpersonal editor walkthrough.
 
 Release 2.3 introduced a tool to compare two or three cuts of the same beat with matching audio and frames. It added a fixed presenter crop for split shots, per-scene caption placement, and large marks on a perspective orbit.
 
@@ -77,6 +77,8 @@ Release 2.3 introduced a tool to compare two or three cuts of the same beat with
 - [Choose an edit approach](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/edit-approaches.md).
 - [See the production pipeline and ten tools](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/production-pipeline.md).
 - [Download the published 2.3 ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v2.3.0).
+
+The [showcase variants](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/showcase.md) add staggered phones, a large held address, animated signal paths and pictogram strips.
 
 The VFX suite's 16 effect types: `glass`, `orbit`, `spotlight`, `panel`, `timeline`, `cta`, `kinetic`, `callout`, `transition`, `terminal`, `metrics`, `comparison`, `browser`, `diagram`, `notifications`, `focus`.
 
@@ -101,7 +103,7 @@ Approve cheap things before spending minutes on a render:
 plugins/
   motiongate/                       JS procedural animation (Claude Code plugin)
     skills/motiongate/{SKILL.md,kit,styles,tools,examples}
-  motiongate-vfx/                   Python VFX suite (Legion VFX Suite 2.6)
+  motiongate-vfx/                   Python VFX suite (Legion VFX Suite 2.7)
     skills/motiongate-legion-vfx/   16 effects, person-mask, reference-motion, render backend
     skills/motiongate-caps-subtitles/  CAPS captions from a transcript
     presets/ · references/ · examples/

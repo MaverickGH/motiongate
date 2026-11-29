@@ -8,6 +8,8 @@ from kinetic_tech import keyword, wall
 from presenter_stage import render_presenter_stage
 from motion_primitives import Primitives,orbit_pose,clamp,ease,CORAL,CREAM,MINT,DARK
 from orbit_emblems import emblem
+from showcase import SHOWCASE_RENDERERS
+from effect_transform import transform
 
 EFFECT_TYPES={'glass','orbit','spotlight','panel','timeline','cta','kinetic','callout','transition','terminal','metrics','comparison','browser','diagram','notifications','focus'}
 
@@ -26,9 +28,15 @@ class Motion(Primitives):
  def label_card(self,frame,box,title,body,light=False):
   l=self.plate(frame,box,light);x,y,x2,y2=box;self.text(l,(x+24,y+20),title,28,CORAL,maxw=x2-x-48);self.body(l,(x+24,y+66),body,34,x2-x-48,8,DARK if light else CREAM,3);return l
  def layers(self,frame,e,t):
+  b,f=self.effect_layers(frame,e,t)
+  return transform(self,e,b,t),transform(self,e,f,t)
+ def effect_layers(self,frame,e,t):
   typ=e['type']
   if typ not in EFFECT_TYPES:raise ValueError(f'Unknown VFX type: {typ}')
   u=t-e['start'];dur=e['end']-e['start'];b,f=self.empty(),self.empty();p=ease(u/.42);dy=24*(1-p);fade=min(1,max(0,u/.18),max(0,(dur-u)/.18));box=e.get('box',self.config.get('content_box',[96,1080,984,1380]));plane=e.get('plane','front')
+  showcase=SHOWCASE_RENDERERS.get((typ,e.get('variant')))
+  if showcase:
+   return self.route(b,f,showcase(self,e,t),plane)
   if typ=='glass':
    widgets=e.get('widgets') or [dict(box=[36,270,444,584],title=e.get('title',''),value=e.get('value',''),label=e.get('subtitle',''))]
    for i,w in enumerate(widgets):

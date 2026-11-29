@@ -56,3 +56,12 @@ Use `"variant":"editorial"` with a `panel` effect. Set title, eyebrow and up to 
 Use `browser` with `variant:"presenter-stage"` and the `layers` and optional `camera` fields defined in [shared presenter stage](presenter-stage.md). This mode accepts layer keyframes on the 1080×1920 grid and uses the currently decoded frame for any presenter layer. It does not use `shots`.
 
 Use `orbit` with `variant:"emblem"` for large square marks on a disc or rounded tile. Every `cards` entry requires a source `image` and may set `shape:"disc"|"tile"` and `accent`. Prefer an image with transparent margins and a source record. Existing orbit controls still set the route and mixed-depth handoff. `front_scale:1.6` yields up to 448 design pixels of width.
+
+### Showcase
+
+Use the [showcase variants](showcase.md) for staggered phones (`browser/phone-showcase`), a large retained URL (`cta/address-hold`), animated branches (`diagram/signal-flow`) and pictograms (`panel/icon-strip`).
+
+
+### Effect transform keys
+
+An effect can carry `transform_anchor:[x,y]` in design pixels and `transform_keys` with absolute `at`, `x`, `y`, `scale`, `angle` and `opacity`. Position locates the anchor. Scale is uniform, 1 is the original size. Angles are clockwise degrees and may span multiple turns. Opacity ranges from 0 to 1. Keys are sorted and inside the effect interval. The renderer linearly interpolates all five fields and holds endpoints. Each graphics plane is transformed before compositing with the person matte. CAPS and audio retain their original timeline timing.

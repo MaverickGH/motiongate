@@ -1,7 +1,7 @@
 {
   "name": "motiongate",
-  "version": "2.6.0",
-  "description": "Procedural video from code + VFX over real footage, for Claude Code — MotionGate & Legion VFX Suite.",
+  "version": "2.7.0",
+  "description": "Procedural video from code + VFX over real footage, for Claude Code \u2014 MotionGate & Legion VFX Suite.",
   "license": "MIT",
   "author": "MaverickGH",
   "private": true

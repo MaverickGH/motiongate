@@ -59,8 +59,22 @@ module MotionGate
       elsif %w[/export/timeline.json /export/captions.json].include?(path)
         key = File.basename(path, '.json')
         json(response, 200, @project.sidecar(key))
+      elsif (export = %r{\A/api/export/([a-f0-9]{24})\z}.match(path)) &&
+            (status = @project.export_status(export[1]))
+        json(response, 200, status)
+      elsif (export = %r{\A/export/video/([a-f0-9]{24})\.mp4\z}.match(path)) &&
+            (file = @project.export_file(export[1]))
+        response['Content-Disposition'] = 'attachment; filename="motiongate.mp4"'
+        deliver(request, response, file, 'video/mp4')
+      elsif (archive = %r{\A/api/archive/([a-f0-9]{24})\z}.match(path)) &&
+            (status = @project.archive_status(archive[1]))
+        json(response, 200, status)
+      elsif (archive = %r{\A/export/project/([a-f0-9]{24})\.zip\z}.match(path)) &&
+            (file = @project.archive_file(archive[1]))
+        response['Content-Disposition'] = 'attachment; filename="motiongate-project.zip"'
+        deliver(request, response, file, 'application/zip')
       elsif path == '/source.mp4'
-        deliver(request, response, @project.source, 'video/mp4')
+        deliver(request, response, @project.source_for_ui, 'video/mp4')
       elsif path == '/favicon.ico'
         response.status = 204
       elsif (match = %r{\A/media/([a-f0-9]{24})\.(mp4|json)\z}.match(path)) &&
@@ -77,20 +91,51 @@ module MotionGate
                 received.bytes.zip(@token.bytes).reduce(0) { |diff, (left, right)| diff | (left ^ right) }.zero?
       return json(response, 403, 'error' => 'Недопустимый источник') unless trusted
 
+      if request.path == '/api/media/upload'
+        unless request['content-type'] == 'application/octet-stream' &&
+               request.content_length.to_i.between?(1, PreviewSequence::MAX_UPLOAD)
+          raise InvalidEdit, 'Выберите медиафайл до 250 МБ'
+        end
+        info = @project.upload_media(request['x-motiongate-extension'].to_s) do |append|
+          request.body { |chunk| append.call(chunk) }
+        end
+        return json(response, 201, info)
+      end
+
+      limit = if %w[/api/graphics/upload /api/vfx/image].include?(request.path)
+                PreviewAssets::MAX_REQUEST
+              elsif request.path == '/api/edit'
+                2 * 1024 * 1024
+              else
+                32_768
+              end
       unless request['content-type'].to_s.split(';').first == 'application/json' &&
-             request.content_length.to_i.between?(1, 32_768)
-        raise InvalidEdit, 'Ожидается JSON до 32 КБ'
+             request.content_length.to_i.between?(1, limit)
+        raise InvalidEdit, 'Неверный формат запроса или превышен размер файла'
       end
 
       data = JSON.parse(request.body)
       raise InvalidEdit, 'Ожидается объект JSON' unless data.is_a?(Hash)
 
       case request.path
+      when '/api/vfx/image'
+        json(response, 201, @project.upload_vfx_image(data.fetch('revision'), data))
+      when '/api/graphics/upload', '/api/graphics/generate'
+        json(response, 200, @project.attach_graphic(data.fetch('revision'), data,
+                                                    generate: request.path.end_with?('/generate')))
       when '/api/edit'
         edit = data.fetch('edit')
         raise InvalidEdit, 'Ожидается объект правки' unless edit.is_a?(Hash)
 
         json(response, 200, @project.edit(data.fetch('revision'), edit))
+      when '/api/archive'
+        json(response, 202, @project.archive(data.fetch('revision')))
+      when '/api/recover'
+        json(response, 200, @project.recover(data.fetch('revision'), data.fetch('checkpoint')))
+      when '/api/export'
+        json(response, 202, @project.export(data.fetch('revision'), data))
+      when '/api/redo'
+        json(response, 200, @project.redo(data.fetch('revision')))
       when '/api/undo'
         json(response, 200, @project.undo(data.fetch('revision')))
       when '/api/preview'
@@ -138,9 +183,9 @@ module MotionGate
   end
 
   def self.launch(args)
-    options = {fps: 30, width: 540, port: 8794, open: true, python: ENV.fetch('MOTIONGATE_PYTHON', 'python3')}
+    options = {width: 540, port: 8794, open: true, python: ENV.fetch('MOTIONGATE_PYTHON', 'python3')}
     parser = OptionParser.new do |opts|
-      opts.banner = 'Usage: ruby scripts/preview_editor.rb --input FILE --mask FILE --project FILE [options]'
+      opts.banner = 'Usage: ruby scripts/preview_editor.rb --project FILE [--input FILE --mask FILE] [options]'
       %i[input mask project timeline captions config].each { |key| opts.on("--#{key} FILE") { |v| options[key] = v } }
       opts.on('--head-track FILE', 'Per-frame face/head data from head_track.py') { |v| options[:'head-track'] = v }
       %i[width fps port].each { |key| opts.on("--#{key} INT", Integer) { |v| options[key] = v } }
@@ -149,10 +194,10 @@ module MotionGate
       opts.on('-h', '--help') { puts opts; return }
     end
     parser.parse!(args)
-    unless args.empty? && %i[input mask project].all? { |key| options[key] }
+    unless args.empty? && options[:project]
       abort parser.to_s
     end
-    unless options[:width].between?(180, 1080) && options[:width].even? && options[:fps].between?(1, 60)
+    unless options[:width].between?(180, 1080) && options[:width].even? && (!options[:fps] || options[:fps].between?(1, 60))
       abort 'Use an even preview width from 180 to 1080 and FPS from 1 to 60'
     end
 
@@ -171,7 +216,11 @@ module MotionGate
         opener = RUBY_PLATFORM.include?('darwin') ? 'open' : 'xdg-open'
         Thread.new { system(opener, address, out: File::NULL, err: File::NULL) }
       end
-      server.start
+      begin
+        server.start
+      ensure
+        project.close
+      end
     end
   rescue InvalidEdit, OptionParser::ParseError, ArgumentError, SystemCallError, KeyError, JSON::ParserError => e
     abort e.message

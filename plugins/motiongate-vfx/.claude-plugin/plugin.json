@@ -1,8 +1,8 @@
 {
   "name": "motiongate-vfx",
-  "displayName": "MotionGate · Legion VFX Suite",
-  "description": "Select, move and resize panels in the Ruby preview editor, undo edits, compare frames, and work with timed CAPS and visual checks. Python + FFmpeg.",
-  "version": "2.6.0",
+  "displayName": "MotionGate \u00b7 Legion VFX Suite",
+  "description": "Ruby timeline editor with clips, three audio buses, VFX keyframes, autosave and portable ZIP projects. Python + FFmpeg.",
+  "version": "2.7.0",
   "author": {
     "name": "MaverickGH"
   },

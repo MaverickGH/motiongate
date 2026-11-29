@@ -5,6 +5,12 @@ require 'fileutils'
 require 'json'
 require 'open3'
 require 'tmpdir'
+require_relative 'preview_assets'
+require_relative 'preview_timeline'
+require_relative 'preview_export'
+require_relative 'preview_sequence'
+require_relative 'project_store'
+require_relative 'project_archive'
 
 module MotionGate
   CHUNK_SECONDS = 4
@@ -30,9 +36,21 @@ module MotionGate
       return change_cue(kind) if %w[caption-split caption-merge caption-boundary].include?(kind)
       return face_overlap(timeline) if kind == 'face-overlap'
       return source_crop(timeline) if kind == 'source-crop'
+      return source_audio(timeline) if kind == 'source-audio'
+      if TimelineEdit::KINDS.include?(kind)
+        return TimelineEdit.new(timeline.fetch('effects'), @data, @duration).apply
+      end
 
       effect = indexed(timeline.fetch('effects'))
-      if kind == 'panel' && effect['type'] == 'panel'
+      if kind == 'showcase-phones' && effect.values_at('type', 'variant') == ['browser', 'phone-showcase']
+        showcase_phones(effect)
+      elsif kind == 'showcase-address' && effect.values_at('type', 'variant') == ['cta', 'address-hold']
+        return showcase_address(effect)
+      elsif kind == 'graphic-item' && %w[signal-flow icon-strip].include?(effect['variant'])
+        graphic_item(effect)
+      elsif kind == 'diagram-edges' && effect['variant'] == 'signal-flow'
+        diagram_edges(effect)
+      elsif kind == 'panel' && effect['type'] == 'panel'
         panel(effect)
       elsif %w[crop layer].include?(kind) && effect['type'] == 'browser' && effect['variant'] == 'presenter-stage'
         stage_layer(effect, kind)
@@ -185,6 +203,14 @@ module MotionGate
       [start, ending]
     end
 
+    def source_audio(timeline)
+      mute = @data.fetch('mute')
+      raise InvalidEdit, 'Некорректный переключатель звука' unless [true, false].include?(mute)
+
+      timeline['source_audio'] = {'gain_db' => number(@data.fetch('gain_db'), -36, 12), 'mute' => mute}
+      [0, @duration]
+    end
+
     def panel(effect)
       x, y, right, bottom = tuple(@data.fetch('box'), 4)
       number(x, -1080, 2160)
@@ -192,10 +218,101 @@ module MotionGate
       number(right, -1080, 4320)
       number(bottom, -1920, 7680)
       number(right - x, 240, 2160)
-      minimum = effect['variant'] == 'editorial' ? 173 + 44 * effect.fetch('lines', []).size : 180
+      minimum = case effect['variant']
+                when 'editorial' then 173 + 44 * effect.fetch('lines', []).size
+                when 'icon-strip' then 178
+                else 180
+                end
       number(bottom - y, minimum, 3840)
       effect['box'] = [x, y, right, bottom]
       effect['title'] = text(@data.fetch('title'), 150)
+    end
+
+    def showcase_phones(effect)
+      screens = effect.fetch('screens')
+      changes = tuple(@data.fetch('screens'), screens.length)
+      raise InvalidEdit, 'Неверный список телефонов' unless changes.all? { |row| row.is_a?(Hash) }
+
+      order = changes.map { |row| row.fetch('screen') }
+      unless order.all? { |index| index.is_a?(Integer) } && order.sort == (0...screens.length).to_a
+        raise InvalidEdit, 'Каждый экран должен появляться в списке один раз'
+      end
+
+      title = text(@data.fetch('title'), 100)
+      lineup = changes.each_with_index.map do |row, slot|
+        label = text(row.fetch('label'), 44)
+        raise InvalidEdit, 'Введите подпись для каждого телефона' if label.empty?
+
+        screen = screens.fetch(row.fetch('screen')).merge('label' => label)
+        # Timing belongs to the entrance slot. Keep the capture, crop and icon together.
+        if screens[slot].key?('at')
+          screen['at'] = screens[slot].fetch('at')
+        else
+          screen.delete('at')
+        end
+        screen
+      end
+      effect.merge!('title' => title, 'screens' => lineup)
+    end
+
+    def showcase_address(effect)
+      url = text(@data.fetch('url'), 120)
+      raise InvalidEdit, 'Введите адрес сайта без пробелов' if url.empty? || url.match?(/[[:space:]]/)
+
+      subtitle = text(@data.fetch('subtitle'), 100)
+      start = number(@data.fetch('start'), 0, effect.fetch('end'))
+      hold = effect.fetch('end') - start - effect.fetch('intro_seconds', 0.28)
+      raise InvalidEdit, 'Оставьте адрес на экране минимум на 2 секунды' if hold < 2 - 1e-6
+
+      previous = effect.fetch('start')
+      effect.merge!('url' => url, 'subtitle' => subtitle, 'start' => start)
+      [[previous, start].min, effect.fetch('end')]
+    end
+
+    def graphic_item(effect)
+      diagram = effect['variant'] == 'signal-flow'
+      collection = effect.fetch(diagram ? 'nodes' : 'items')
+      slot = @data.fetch('item')
+      unless slot.is_a?(Integer) && slot.between?(0, collection.length-1)
+        raise InvalidEdit, 'Графический элемент не найден'
+      end
+
+      box = tuple(@data.fetch('box'), 4).each_with_index.map { |value, i| number(value, 0, i.odd? ? 1920 : 1080) }
+      label = text(@data.fetch('title'), 150)
+      raise InvalidEdit, 'Введите подпись' if label.empty?
+
+      item = collection.fetch(slot)
+      item.merge!('label' => label, 'box' => box,
+                  'at' => number(@data.fetch('at'), effect.fetch('start'), effect.fetch('end')))
+      {'detail' => 100, 'icon' => 24, 'image' => 255, 'origin' => 24, 'source' => 1000}.each do |field, limit|
+        value = text(@data.fetch(field, ''), limit)
+        value.empty? ? item.delete(field) : item[field] = value
+      end
+      unless item['image']
+        item.delete('origin')
+        item.delete('source')
+      end
+    end
+
+    def diagram_edges(effect)
+      rows = @data.fetch('edges')
+      unless rows.is_a?(Array) && rows.length <= 24 && rows.all? { |row| row.is_a?(Hash) }
+        raise InvalidEdit, 'Можно указать до 24 связей'
+      end
+
+      original = effect.fetch('edges', [])
+      size = effect.fetch('nodes').length
+      effect['edges'] = rows.map do |row|
+        previous = row['edge']
+        edge = previous.is_a?(Integer) && previous.between?(0, original.length-1) ? original.fetch(previous).dup : {}
+        from, to = row.values_at('from', 'to')
+        unless [from, to].all? { |slot| slot.is_a?(Integer) && slot.between?(0, size-1) }
+          raise InvalidEdit, 'Выберите блоки для связи'
+        end
+        edge.merge('from' => from, 'to' => to, 'label' => text(row.fetch('label', ''), 70),
+                   'at' => number(row.fetch('at'), effect.fetch('start'), effect.fetch('end')),
+                   'seconds' => number(row.fetch('seconds'), 0.01, effect.fetch('end')-effect.fetch('start')))
+      end
     end
 
     def stage_layer(effect, kind)
@@ -234,40 +351,70 @@ module MotionGate
   class PreviewProject
     attr_reader :source
 
+    INPUT_OPTIONS = {'source' => :input, 'mask' => :mask, 'config' => :config,
+                     'head_track' => :'head-track', 'original_timeline' => :timeline,
+                     'original_captions' => :captions}.freeze
+
     def initialize(options, cache)
-      @source = File.expand_path(options.fetch(:input))
-      @mask = File.expand_path(options.fetch(:mask))
-      @config = options[:config] && File.expand_path(options[:config])
-      @head_track = options[:'head-track'] && File.expand_path(options[:'head-track'])
       @file = File.expand_path(options.fetch(:project))
+      @store = ProjectStore.new(@file)
+      stored, @recovered = @store.load
+      saved_inputs = stored && stored['inputs'] || {}
+      inputs = INPUT_OPTIONS.each_with_object({}) do |(key, option), values|
+        if saved_inputs[key]
+          values[key] = @store.resolve(saved_inputs[key])
+        elsif options[option]
+          values[key] = File.expand_path(options[option])
+        end
+      end
+      @source, @mask, @config, @head_track = inputs.values_at('source','mask','config','head_track')
+      unless @source && @mask
+        raise InvalidEdit, 'Для нового проекта или старого JSON укажите --input и --mask'
+      end
+      if saved_inputs['fps'] && options[:fps] && saved_inputs['fps'] != options[:fps]
+        raise InvalidEdit, 'Частота этого проекта сохранена. Запустите без --fps.'
+      end
+      @fps = saved_inputs['fps'] || options[:fps] || 30
+      raise InvalidEdit, 'Частота проекта должна быть от 1 до 60 FPS' unless @fps.is_a?(Integer) && @fps.between?(1,60)
+
       @python = options.fetch(:python)
+      @graphic_assets = PreviewAssets.new(@python)
       @cache = cache
-      @fps = options.fetch(:fps)
       @width = options.fetch(:width)
       @lock = Mutex.new
       @render_lock = Mutex.new
       @previews = {}
       @history = []
+      @future = []
       @rendered = 0
       @duration = duration(@source)
       @frame_count = (@duration * @fps).round
+      @export = PreviewExport.new(@cache)
+      @archive = PreviewExport.new(@cache, category: 'project', filename: 'motiongate-project.zip')
+      @sequence = PreviewSequence.new(source: @source, mask: @mask, frames: @frame_count, fps: @fps,
+                                      cache: @cache, project_file: @file)
       raise InvalidEdit, 'Исходник должен содержать хотя бы один кадр' if @frame_count < 1
       if duration(@mask) + 0.5 / @fps < @duration
         raise InvalidEdit, 'Маска короче исходника. Убедитесь, что файлы начинаются с одного кадра.'
       end
 
-      @state = File.exist?(@file) ? read_json(@file) : first_state(options)
-      raise InvalidEdit, 'Неподдерживаемый проект редактора' unless @state['version'] == 1
-
-      validate(@state.fetch('timeline'))
-      save(@state) unless File.exist?(@file)
+      @state = stored ? @store.runtime_state(stored) : first_state(options)
+      @state['inputs'] = inputs.merge('fps' => @fps)
+      validate(@state)
+      if @recovered
+        @state['revision'] = @store.next_revision(@state.fetch('revision'))
+      end
+      @store.save(@state, expected: stored&.fetch('revision')) if !stored || @recovered || !stored['inputs'] || @store.checkpoints.empty?
     end
 
     def state_for_ui
-      state, rendered, undo = @lock.synchronize { [@state, @rendered, !@history.empty?] }
+      state, rendered, undo, can_redo = @lock.synchronize { [@state, @rendered, !@history.empty?, !@future.empty?] }
       state.merge('panel_boxes' => panel_boxes(state.fetch('timeline')),
-                  'duration' => @frame_count.fdiv(@fps), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
-                  'profiles' => PROFILES, 'rendered' => rendered, 'undo_available' => undo, 'head_track' => !@head_track.nil?)
+                  'duration' => @sequence.seconds(@sequence.frame_count(state)), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
+                  'profiles' => PROFILES, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
+                  'media' => @sequence.view(state), 'sequence_active' => @sequence.active?(state),
+                  'image_generation' => @graphic_assets.generation_available?,
+                  'recovered' => @recovered, 'checkpoints' => @store.checkpoints)
     end
 
     def sidecar(key)
@@ -279,48 +426,177 @@ module MotionGate
         raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
 
         candidate = JSON.parse(JSON.generate(@state))
-        interval = Edit.new(candidate, data, @duration).apply
-        validate(candidate.fetch('timeline'))
-        candidate['revision'] += 1
+        duration = @sequence.active?(@state) ? @sequence.seconds(@sequence.frame_count(@state)) : @duration
+        if PreviewSequence::KINDS.include?(data['kind'])
+          interval = @sequence.edit(candidate, data)
+        else
+          interval = Edit.new(candidate, data, duration).apply
+          @sequence.keep_caption_edits(candidate, interval) if data['kind'].to_s.start_with?('caption')
+        end
+        validate(candidate)
+        candidate['revision'] = @store.next_revision(@state.fetch('revision'))
         save(candidate)
         @history.push({state: @state, interval: interval})
         @history.shift if @history.length > HISTORY_LIMIT
+        @future.clear
         @state = candidate
         {'revision' => @state['revision'], 'interval' => interval}
       end
     end
 
+    def upload_media(extension, &read)
+      @sequence.upload(extension, &read)
+    end
+
+    def source_for_ui
+      state = @lock.synchronize { @state }
+      @sequence.conform(state, @width).first
+    end
+
+    def upload_vfx_image(revision, data)
+      root = @lock.synchronize do
+        raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
+
+        @state.fetch('timeline').fetch('asset_root')
+      end
+      bytes, = @graphic_assets.upload(data)
+      path, = @graphic_assets.store(root, bytes)
+      {'image' => path}
+    end
+
+    def attach_graphic(revision, data, generate: false)
+      draft = data.fetch('edit')
+      unless draft.is_a?(Hash) && draft['kind'] == 'graphic-item'
+        raise InvalidEdit, 'Выберите блок схемы или иконку'
+      end
+
+      root = @lock.synchronize do
+        raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
+
+        candidate = JSON.parse(JSON.generate(@state))
+        Edit.new(candidate, draft, @sequence.seconds(@sequence.frame_count(candidate))).apply
+        @state.fetch('timeline').fetch('asset_root')
+      end
+      bytes, origin, source = generate ? @graphic_assets.generate(data) : @graphic_assets.upload(data)
+      relative, file = @graphic_assets.store(root, bytes)
+      committed = false
+      result = edit(revision, draft.merge('image' => relative, 'origin' => origin, 'source' => source))
+      committed = true
+      result
+    ensure
+      FileUtils.rm_f(file) if file && !committed
+    end
+
     def undo(revision)
+      restore(revision, @history, @future, 'Нет правок для отмены')
+    end
+
+    def redo(revision)
+      restore(revision, @future, @history, 'Нет правок для повтора')
+    end
+
+    def export(revision, options)
+      width = options.fetch('width', 1080)
+      raise InvalidEdit, 'Выберите разрешение 540p или 1080p' unless [540, 1080].include?(width)
+
+      state = @lock.synchronize do
+        raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
+
+        @state
+      end
+      frames = @sequence.frame_count(state)
+      start, ending = options.values_at('start', 'end')
+      start = 0 if start.nil?
+      ending = frames.fdiv(@fps) if ending.nil?
+      unless [start, ending].all? { |value| value.is_a?(Numeric) && value.finite? }
+        raise InvalidEdit, 'Укажите начало и конец экспорта'
+      end
+      first, last = [start, ending].map { |value| (value * @fps).round }
+      unless 0 <= first && first < last && last <= frames
+        raise InvalidEdit, 'Диапазон экспорта должен оставаться внутри ролика'
+      end
+
+      settings = {'width' => width, 'first' => first, 'count' => last-first}
+      @export.start(state, settings) do |timeline, captions, file|
+        command_for(state, timeline, width) + ['--start', first.fdiv(@fps).to_s, '--limit', (last-first).fdiv(@fps).to_s,
+                                               '--progress', '--captions', captions, '--output', file]
+      end
+    end
+
+    def archive(revision)
+      state = @lock.synchronize do
+        raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
+
+        @state
+      end
+      plan = ProjectArchive.new(state, @sequence).plan
+      @archive.start(state, {'count' => 100}) do |_timeline, _captions, file|
+        manifest = File.join(File.dirname(file), 'pack-plan.json')
+        File.write(manifest, JSON.generate(plan))
+        [@python, File.join(__dir__, 'pack_project.py'), manifest, file]
+      end
+    end
+
+    def archive_status(key)
+      @archive.status(key)
+    end
+
+    def archive_file(key)
+      @archive.file(key)
+    end
+
+    def recover(revision, checkpoint)
       @lock.synchronize do
         raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
 
-        entry = @history.last
-        raise InvalidEdit, 'Нет правок для отмены в этом запуске' unless entry
-
-        restored = entry.fetch(:state).merge('revision' => revision + 1)
-        save(restored)
-        @history.pop
-        @state = restored
-        {'revision' => restored['revision'], 'interval' => entry.fetch(:interval)}
+        candidate = @store.runtime_state(@store.checkpoint(checkpoint))
+        candidate['inputs'] = @state.fetch('inputs')
+        validate(candidate)
+        candidate['revision'] = @store.next_revision(@state.fetch('revision'))
+        interval = [0, @sequence.seconds([@sequence.frame_count(@state), @sequence.frame_count(candidate)].max)]
+        save(candidate)
+        @history.push({state: @state, interval: interval})
+        @history.shift if @history.length > HISTORY_LIMIT
+        @future.clear
+        @state = candidate
+        {'revision' => @state.fetch('revision'), 'interval' => interval}
       end
+    end
+
+    def export_status(key)
+      @export.status(key)
+    end
+
+    def export_file(key)
+      @export.file(key)
+    end
+
+    def close
+      @export.close
+      @archive.close
     end
 
     def preview(chunk, view = 'after')
       chunk_frames = @fps * CHUNK_SECONDS
-      unless chunk.is_a?(Integer) && chunk >= 0 && chunk * chunk_frames < @frame_count
-        raise InvalidEdit, 'Фрагмент за пределами ролика'
-      end
+      state, previous, count = @lock.synchronize do
+        frames = @sequence.frame_count(@state)
+        unless chunk.is_a?(Integer) && chunk >= 0 && chunk * chunk_frames < frames
+          raise InvalidEdit, 'Фрагмент за пределами ролика'
+        end
 
-      start = chunk * CHUNK_SECONDS
-      count = [chunk_frames, @frame_count - chunk * chunk_frames].min
-      ending = start + count.fdiv(@fps)
-      state, previous = @lock.synchronize do
+        first = chunk * chunk_frames
+        length = [chunk_frames, frames-first].min
+        start, ending = @sequence.seconds(first), @sequence.seconds(first+length)
         latest = @history.reverse.find do |entry|
           left, right = entry.fetch(:interval)
           left < ending && right > start
         end
-        [@state, latest && latest.fetch(:state)]
+        before = latest && latest.fetch(:state)
+        before = nil if before && @sequence.frame_count(before) < first+length
+        [@state, before, length]
       end
+      start = chunk * CHUNK_SECONDS
+      ending = start + count.fdiv(@fps)
       raise InvalidEdit, 'Неизвестный режим сравнения' unless %w[after before].include?(view)
       raise InvalidEdit, 'У этого окна пока нет прошлой версии' if view == 'before' && !previous
 
@@ -343,29 +619,39 @@ module MotionGate
 
     private
 
+    def restore(revision, from, to, message)
+      @lock.synchronize do
+        raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
+
+        entry = from.last
+        raise InvalidEdit, message unless entry
+
+        interval = entry.fetch(:interval)
+        restored = entry.fetch(:state).merge('revision' => @store.next_revision(revision))
+        save(restored)
+        from.pop
+        to.push({state: @state, interval: interval})
+        @state = restored
+        {'revision' => restored.fetch('revision'), 'interval' => interval}
+      end
+    end
+
     def read_json(path)
       JSON.parse(File.read(path, encoding: 'UTF-8'))
     end
 
     def first_state(options)
       path = options[:timeline]
-      raise InvalidEdit, 'Нужен --timeline для нового проекта' unless path
-
-      data = read_json(path)
+      data = path ? read_json(path) : {'schema_version' => 2, 'effects' => []}
       timeline = data.is_a?(Array) ? {'effects' => data} : data
-      timeline['asset_root'] = File.expand_path(timeline.fetch('asset_root', '.'), File.dirname(File.expand_path(path)))
+      base = File.dirname(path ? File.expand_path(path) : @file)
+      timeline['asset_root'] = File.expand_path(timeline.fetch('asset_root', path ? '.' : 'assets'), base)
       captions = options[:captions] ? read_json(options[:captions]) : []
       {'version' => 1, 'revision' => 0, 'timeline' => timeline, 'captions' => captions}
     end
 
     def save(state)
-      directory = File.dirname(@file)
-      FileUtils.mkdir_p(directory)
-      Dir.mktmpdir('.motiongate-', directory) do |tmp|
-        path = File.join(tmp, 'project.json')
-        File.open(path, 'wb', 0o600) { |file| file.write(JSON.generate(state) + "\n") }
-        File.rename(path, @file)
-      end
+      @store.save(state, expected: @state.fetch('revision'))
     end
 
     def duration(path)
@@ -382,24 +668,39 @@ module MotionGate
       timeline.fetch('effects').each_with_index.each_with_object({}) do |(effect, i), boxes|
         next unless effect['type'] == 'panel'
 
-        default = effect['variant'] == 'editorial' ? [64, 1048, 1016, 1370] : style.fetch('content_box', [96, 1080, 984, 1380])
+        default = case effect['variant']
+                  when 'editorial' then [64, 1048, 1016, 1370]
+                  when 'icon-strip' then [76, 1100, 1004, 1340]
+                  else style.fetch('content_box', [96, 1080, 984, 1380])
+                  end
         boxes[i] = effect.fetch('box', default)
       end
     end
 
-    def renderer(timeline_path)
-      command = [@python, File.join(__dir__, 'reference_motion.py'), '--input', @source, '--mask', @mask,
-                 '--timeline', timeline_path, '--width', @width.to_s, '--fps', @fps.to_s]
+    def renderer(timeline_path, width: @width, source: @source, mask: @mask, track: @head_track)
+      command = [@python, File.join(__dir__, 'reference_motion.py'), '--input', source, '--mask', mask,
+                 '--timeline', timeline_path, '--width', width.to_s, '--fps', @fps.to_s]
       command.concat(['--config', @config]) if @config
-      command.concat(['--head-track', @head_track]) if @head_track
+      command.concat(['--head-track', track]) if track
       command
     end
 
-    def validate(timeline)
+    def command_for(state, timeline, width)
+      source, mask = @sequence.conform(state, width)
+      active = @sequence.active?(state)
+      command = renderer(timeline, width: width, source: source, mask: mask, track: active ? nil : @head_track)
+      command << '--ignore-source-audio' if active
+      command
+    end
+
+    def validate(state)
       Dir.mktmpdir('validate-', @cache) do |dir|
         path = File.join(dir, 'timeline.json')
-        File.write(path, JSON.generate(timeline))
-        _, diagnostic, result = Open3.capture3(*renderer(path), '--validate-only')
+        File.write(path, JSON.generate(state.fetch('timeline')))
+        active = @sequence.active?(state)
+        command = renderer(path, track: active ? nil : @head_track)
+        command.concat(['--validate-duration', @sequence.seconds(@sequence.frame_count(state)).to_s]) if active
+        _, diagnostic, result = Open3.capture3(*command, '--validate-only')
         raise InvalidEdit, diagnostic.lines.last.to_s.strip unless result.success?
       end
     end
@@ -411,6 +712,7 @@ module MotionGate
       data = [start, timeline.reject { |key, _| %w[effects source_crops].include?(key) },
               timeline.fetch('source_crops', []).select(&overlaps), active.call(timeline.fetch('effects')),
               state.fetch('captions').select(&overlaps)]
+      data << state['sequence'] if @sequence.active?(state)
       Digest::SHA256.hexdigest(JSON.generate(data))[0, 24]
     end
 
@@ -421,7 +723,7 @@ module MotionGate
       timeline, captions, media, report = %w[timeline.json captions.json preview.mp4 check.json].map { |f| File.join(dir, f) }
       File.write(timeline, JSON.generate(state.fetch('timeline')))
       File.write(captions, JSON.generate(state.fetch('captions')))
-      _, diagnostic, result = Open3.capture3(*renderer(timeline), '--captions', captions, '--start', start.to_s,
+      _, diagnostic, result = Open3.capture3(*command_for(state, timeline, @width), '--captions', captions, '--start', start.to_s,
                                               '--limit', count.fdiv(@fps).to_s, '--output', media, '--preview-check', report)
       unless result.success?
         warn diagnostic

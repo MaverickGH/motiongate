@@ -6,11 +6,13 @@ from pathlib import Path
 from PIL import Image,ImageDraw,ImageOps
 from render import Layout,probe
 from effects import Motion,EFFECT_TYPES
+from effect_transform import validate_transform
 from caption_layout import write_srt
 from screen_sequence import validate_sequence
 from font_roles import validate_font_roles
 from presenter_stage import validate_stage
 from orbit_emblems import validate_emblems
+from showcase import SHOWCASE_RENDERERS, address_width, validate_showcase, validate_graphic_assets
 from preview_check import PreviewCheck, frame_items
 from head_review import examine
 
@@ -27,6 +29,10 @@ def validate(effects,duration):
     for e in effects:
         if e.get('type') not in EFFECT_TYPES:raise ValueError(f"Unknown VFX type {e.get('type')}")
         if not 0<=e['start']<e['end']<=duration+.02:raise ValueError(f'Effect outside source: {e}')
+        validate_transform(e)
+        if (e['type'], e.get('variant')) in SHOWCASE_RENDERERS:
+            validate_showcase(e)
+            continue
         if e['type']=='browser' and e.get('variant')=='presenter-stage':validate_stage(e)
         if e['type']=='browser' and ('shots' in e or e.get('variant')=='motion-wall'):
             validate_sequence(e)
@@ -74,8 +80,8 @@ def demo_stage(w,h,t,brand,label=None):
     return img,mask
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--input');p.add_argument('--mask');p.add_argument('--captions');p.add_argument('--timeline',required=True);p.add_argument('--output');p.add_argument('--width',type=int,default=1080);p.add_argument('--fps',type=int,default=30);p.add_argument('--limit',type=float);p.add_argument('--start',type=float,default=0);p.add_argument('--still',type=float);p.add_argument('--config');p.add_argument('--assets');p.add_argument('--caption-style',choices=['editorial','punch','glass']);p.add_argument('--caption-size',type=int);p.add_argument('--demo',action='store_true');p.add_argument('--audit');p.add_argument('--srt-out');p.add_argument('--preview-check');p.add_argument('--head-track');p.add_argument('--validate-only',action='store_true');a=p.parse_args()
-    if not a.validate_only and not a.output:p.error('--output is required for rendering')
+    p=argparse.ArgumentParser();p.add_argument('--input');p.add_argument('--mask');p.add_argument('--captions');p.add_argument('--timeline',required=True);p.add_argument('--output');p.add_argument('--width',type=int,default=1080);p.add_argument('--fps',type=int,default=30);p.add_argument('--limit',type=float);p.add_argument('--start',type=float,default=0);p.add_argument('--still',type=float);p.add_argument('--config');p.add_argument('--assets');p.add_argument('--caption-style',choices=['editorial','punch','glass']);p.add_argument('--caption-size',type=int);p.add_argument('--demo',action='store_true');p.add_argument('--audit');p.add_argument('--srt-out');p.add_argument('--preview-check');p.add_argument('--head-track');p.add_argument('--validate-only',action='store_true');p.add_argument('--progress',action='store_true');p.add_argument('--validate-duration',type=float);p.add_argument('--ignore-source-audio',action='store_true');a=p.parse_args()
+    if not a.validate_only and (not a.output or a.validate_duration is not None):p.error('Set --output for rendering; --validate-duration is validation only')
     if a.width<=0 or a.width%2 or a.fps<=0:raise ValueError('Use positive even width and positive FPS')
     effects,data,asset_root=load_timeline(a.timeline);cfg=data.get('style',{})
     if a.config:
@@ -89,10 +95,22 @@ def main():
     if a.caption_style:caption_cfg['style']=a.caption_style
     if a.caption_size:caption_cfg['size']=a.caption_size
     captions=json.loads(Path(a.captions).read_text()) if a.captions else []
-    if a.demo:duration=max(e['end'] for e in effects);w,h=a.width,round(a.width*16/9/2)*2
+    audio={} if a.ignore_source_audio else data.get('source_audio',{})
+    if not isinstance(audio,dict):
+        raise ValueError('Invalid source audio settings')
+    gain=audio.get('gain_db',0); muted=audio.get('mute',False)
+    if type(muted) is not bool or type(gain) not in (int,float) or not -36<=gain<=12:
+        raise ValueError('Audio gain must be between -36 and 12 dB')
+    has_audio=False
+    if a.validate_duration is not None:
+        duration=a.validate_duration
+        if not math.isfinite(duration) or duration<=0:raise ValueError('Montage duration must be positive')
+        w,h=a.width,round(a.width*16/9/2)*2
+    elif a.demo:duration=max(e['end'] for e in effects);w,h=a.width,round(a.width*16/9/2)*2
     else:
         if not a.input or not a.mask:raise ValueError('Filmed source requires --input and a per-frame --mask; --demo is only for a nonpersonal graphic stage')
         meta=probe(a.input);v=next(s for s in meta['streams'] if s['codec_type']=='video');duration=float(meta['format']['duration']);w=a.width;h=round(w*v['height']/v['width']/2)*2
+        has_audio=any(stream['codec_type']=='audio' for stream in meta['streams'])
     if abs(h/w-16/9)>.015:raise ValueError('Default layout requires 9:16 footage; redesign the layout for other aspect ratios')
     validate(effects,duration)
     source_crops=data.get('source_crops',[])
@@ -110,11 +128,20 @@ def main():
                 box=row[name]
                 if len(box)!=4 or not all(type(v) in (int,float) and math.isfinite(v) and -1<v<2 for v in box) or not (box[0]<box[2] and box[1]<box[3]):
                     raise ValueError('Invalid head-track bounds')
+    font=str(HERE/'assets/ubuntu-700.ttf')
+    motion=Motion(w,h,font,[]);motion.configure(cfg,a.assets or asset_root)
+    for effect in effects:
+        if (effect['type'], effect.get('variant')) == ('cta', 'address-hold'):
+            address_width(motion, effect)
+        if effect.get('variant')=='phone-showcase':
+            for screen in effect['screens']:
+                motion.resolve(screen['image'])
+        validate_graphic_assets(motion, effect)
     if a.validate_only:return
     start=a.still if a.still is not None else a.start
     if not 0<=start<duration:raise ValueError('Start outside source')
     count=1 if a.still is not None else round(min(duration-start,a.limit or duration)*a.fps)
-    font=str(HERE/'assets/ubuntu-700.ttf');cap=Layout(w,h,captions,[],font,caption_cfg);motion=Motion(w,h,font,[]);motion.configure(cfg,a.assets or asset_root)
+    cap=Layout(w,h,captions,[],font,caption_cfg)
     audit={'width':w,'height':h,'fps':a.fps,'frames':count,'fonts':roles,'caption_layout':[],'mask_mode':'graphic demo' if a.demo else 'provided per-frame matte','effects':[e['type'] for e in effects]}
     caption_stages=[e for e in effects if e['type']=='browser' and e.get('variant')=='presenter-stage' and e.get('caption_bottom') is not None]
     for c in captions:
@@ -133,6 +160,7 @@ def main():
     if a.still is None:
         cmd=['ffmpeg','-y','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-r',str(a.fps),'-i','pipe:0']
         if not a.demo:cmd+=['-ss',str(start),'-i',a.input,'-map','0:v','-map','1:a?','-c:a','aac']
+        if has_audio and (muted or gain):cmd+=['-af','volume=0' if muted else f'volume={gain}dB']
         cmd+=['-c:v','libx264','-crf','18','-preset','fast','-pix_fmt','yuv420p','-t',str(count/a.fps),'-movflags','+faststart',str(out)];enc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
     try:
         for i in range(count):
@@ -179,7 +207,7 @@ def main():
                     check.add(i,items,state,issues)
             if a.still is not None:img.save(out)
             else:enc.stdin.write(img.tobytes())
-            if i%150==0:print(f'{i}/{count}',flush=True)
+            if i%(a.fps if a.progress else 150)==0:print(f'{i}/{count}',flush=True)
         if source:source.stdout.close();masks.stdout.close()
         if enc:enc.stdin.close()
         for proc in [source,masks,enc]:

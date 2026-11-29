@@ -33,6 +33,181 @@ class PreviewProjectTest < Minitest::Test
     assert_equal [1, 2.25], state['captions'].first.values_at('start', 'end')
   end
 
+  def test_phone_reorder_keeps_explicit_and_default_entrance_slots
+    phones = {'type' => 'browser', 'variant' => 'phone-showcase', 'start' => 2, 'end' => 6,
+      'screens' => [{'image' => 'a.webp', 'label' => 'A', 'at' => 2.1, 'icon' => 'map'},
+                    {'image' => 'b.webp', 'label' => 'B', 'crop' => [0, 5, 400, 820]}]}
+    state = {'timeline' => {'effects' => [phones]}}
+    screens = [{'screen' => 1, 'label' => 'Сначала B'}, {'screen' => 0, 'label' => 'Затем A'}]
+    edit = {'kind' => 'showcase-phones', 'index' => 0, 'title' => 'Демо', 'screens' => screens}
+
+    assert_equal [2, 6], MotionGate::Edit.new(state, edit, 9).apply
+    assert_equal %w[b.webp a.webp], phones['screens'].map { |screen| screen.fetch('image') }
+    assert_equal [2.1, nil], phones['screens'].map { |screen| screen['at'] }
+    assert_equal [0, 5, 400, 820], phones['screens'][0]['crop']
+    assert_equal 'map', phones['screens'][1]['icon']
+    assert_raises(MotionGate::InvalidEdit) do
+      MotionGate::Edit.new(state, edit.merge('screens' => [screens.first, screens.first]), 9).apply
+    end
+  end
+
+  def test_address_interval_includes_old_start_and_short_hold_is_rejected
+    effect = {'type' => 'cta', 'variant' => 'address-hold', 'start' => 3.9, 'end' => 9, 'url' => 'old.example'}
+    state = {'timeline' => {'effects' => [effect]}}
+    edit = {'kind' => 'showcase-address', 'index' => 0, 'start' => 4.1,
+            'url' => 'new.example', 'subtitle' => 'ДЕМО'}
+
+    assert_equal [3.9, 9], MotionGate::Edit.new(state, edit, 9).apply
+    assert_equal 'new.example', effect['url']
+    assert_raises(MotionGate::InvalidEdit) do
+      MotionGate::Edit.new(state, edit.merge('start' => 7), 9).apply
+    end
+    assert_equal 4.1, effect['start']
+  end
+
+  def test_graphic_upload_stays_local_and_generation_keeps_prompt
+    python = ENV.fetch('MOTIONGATE_PYTHON', 'python3')
+    source = File.expand_path('../examples/showcase/map.webp', __dir__)
+    encoded = Base64.strict_encode64(File.binread(source))
+    local = MotionGate::PreviewAssets.new(python, key: nil)
+    assert_raises(MotionGate::InvalidEdit) { local.generate('prompt' => 'Устройство') }
+    bytes, origin, provenance = local.upload('image' => encoded, 'filename' => 'map.webp')
+    assert_equal 'capture', origin
+    assert_equal 'Локальный файл — map.webp', provenance
+    Dir.mktmpdir do |root|
+      relative, file = local.store(root, bytes)
+      assert_equal File.realpath(File.join(root, relative)), file
+      assert_equal 'WEBP', File.binread(file).byteslice(8, 4)
+      assert_raises(MotionGate::InvalidEdit) { local.store(root, 'not an image') }
+    end
+
+    provider = MotionGate::PreviewAssets.new(python, key: 'test-key')
+    provider.stub(:request_image, ->(payload) {
+      assert_equal 'transparent', payload[:background]
+      assert_match(/Устройство/, payload[:prompt])
+      encoded
+    }) do
+      _, origin, provenance = provider.generate('prompt' => 'Устройство')
+      assert_equal 'generated', origin
+      assert_match(/Устройство/, provenance)
+    end
+  end
+
+  def test_timeline_move_and_duplicate_keep_relative_clocks
+    effect = {'type' => 'diagram', 'variant' => 'signal-flow', 'start' => 1, 'end' => 4,
+              'nodes' => [{'at' => 1.4, 'label' => 'A'}],
+              'edges' => [{'at' => 2, 'seconds' => 0.45}]}
+    state = {'timeline' => {'effects' => [effect]}}
+    edit = {'kind' => 'effect-timing', 'index' => 0, 'start' => 2, 'end' => 5, 'z_index' => 3}
+    assert_equal [1, 5], MotionGate::Edit.new(state, edit, 9).apply
+    items = state['timeline']['effects']
+    assert_equal 2.4, items[0]['nodes'][0]['at']
+    assert_equal({'at' => 3.0, 'seconds' => 0.45}, items[0]['edges'][0])
+    assert_equal 3, items[0]['z_index']
+    copy = {'kind' => 'effect-duplicate', 'index' => 0, 'start' => 5, 'end' => 8}
+    assert_equal [5, 8], MotionGate::Edit.new(state, copy, 9).apply
+    assert_equal 6.0, items.last['edges'][0]['at']
+    assert_equal 3.0, items.first['edges'][0]['at']
+  end
+
+  def test_library_placement_and_keyframes_follow_effect_timing
+    state = {'timeline' => {'effects' => []}}
+    add = {'kind' => 'effect-add', 'preset' => 'panel', 'start' => 1, 'end' => 4,
+           'position' => [640, 1200]}
+    assert_equal [1, 4], MotionGate::Edit.new(state, add, 9).apply
+    items = state['timeline']['effects']
+    assert_equal [640,1200,1], items.first['transform_keys'].first.values_at('x','y','opacity')
+    key = {'kind' => 'keyframe-save', 'index' => 0, 'at' => 2, 'x' => 700,
+           'y' => 1290, 'scale' => 0.8, 'angle' => 30, 'opacity' => 0.5}
+    MotionGate::Edit.new(state, key, 9).apply
+    move = {'kind' => 'effect-timing', 'index' => 0, 'start' => 2, 'end' => 5}
+    MotionGate::Edit.new(state, move, 9).apply
+    assert_equal [2,3], items.first['transform_keys'].map { |entry| entry['at'] }
+    MotionGate::Edit.new(state, key.merge('kind' => 'keyframe-delete', 'at' => 3), 9).apply
+    assert_equal [2], items.first['transform_keys'].map { |entry| entry['at'] }
+  end
+
+  def test_clip_trim_split_and_move_keep_source_caption_times
+    example = File.expand_path('../../../examples/edit-comparison', __dir__)
+    Dir.mktmpdir do |dir|
+      cue = [{'text' => 'ПЕРВОЕ ВТОРОЕ', 'start' => 0.1, 'end' => 1.5,
+              'words' => [{'text' => 'ПЕРВОЕ', 'start' => 0.1, 'end' => 0.4},
+                          {'text' => 'ВТОРОЕ', 'start' => 1.1, 'end' => 1.5}]}]
+      caption_path = File.join(dir, 'caps.json')
+      File.write(caption_path, JSON.generate(cue))
+      options = {input: File.join(example, 'source.mp4'), mask: File.join(example, 'mask.mkv'),
+                 captions: caption_path, project: File.join(dir, 'project.json'),
+                 python: ENV.fetch('MOTIONGATE_PYTHON', 'python3'), fps: 30, width: 180}
+      project = MotionGate::PreviewProject.new(options, dir)
+      project.edit(0, {'kind' => 'clip-split', 'id' => 'source', 'at' => 1})
+      copy = project.state_for_ui.dig('media','clips',1,'id')
+      project.edit(1, {'kind' => 'clip-trim', 'id' => copy, 'in' => 1, 'out' => 2})
+      project.edit(2, {'kind' => 'clip-move', 'id' => copy, 'index' => 0})
+      current = project.state_for_ui
+      assert_equal [copy, 'source'], current.dig('media','clips').map { |clip| clip.fetch('id') }
+      assert_equal 2.0, current['duration']
+      assert_equal [['ВТОРОЕ', 0.1, 0.5], ['ПЕРВОЕ', 1.1, 1.4]],
+                   current['captions'].flat_map { |caption| caption.fetch('words') }
+                          .map { |word| word.values_at('text','start','end') }
+      assert_equal 60, project.preview(0)['count']
+      project.edit(3, {'kind' => 'caption', 'index' => 0, 'words' => ['ИЗМЕНЕНО']})
+      project.edit(4, {'kind' => 'clip-move', 'id' => copy, 'index' => 1})
+      assert_equal ['ПЕРВОЕ', 'ИЗМЕНЕНО'], project.state_for_ui['captions'].map { |caption| caption.fetch('text') }
+      project.close
+    end
+  end
+
+  def test_autosave_recovers_latest_completed_checkpoint
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'project.json')
+      store = MotionGate::ProjectStore.new(path)
+      state = {'version' => 1, 'revision' => 0,
+               'inputs' => {'source' => File.join(dir, 'source.mp4'), 'fps' => 30},
+               'timeline' => {'effects' => [], 'asset_root' => File.join(dir, 'assets')}, 'captions' => []}
+      store.save(state, expected: nil)
+      assert_equal 'source.mp4', JSON.parse(File.read(path)).dig('inputs','source')
+      assert_equal 'assets', JSON.parse(File.read(path)).dig('timeline','asset_root')
+      store.save(state.merge('revision' => 1), expected: 0)
+      assert_raises(MotionGate::Conflict) { store.save(state.merge('revision' => 2), expected: 0) }
+      assert_equal [1,0], store.checkpoints.map { |entry| entry['revision'] }
+
+      File.write(path, '{"incomplete":')
+      recovered, fallback = store.load
+      assert_equal 1, recovered['revision']
+      assert fallback
+      assert_equal 0, store.checkpoint(0)['revision']
+      store.save(store.runtime_state(recovered).merge('revision' => store.next_revision(1)), expected: 1)
+      primary, fallback = store.load
+      assert_equal 2, primary['revision']
+      refute fallback
+    end
+  end
+
+  def test_archive_rewrites_referenced_assets_deduplicates_and_reports_missing_files
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, 'clip.mp4')
+      picture = File.join(dir, 'actual.png')
+      File.write(source, 'clip')
+      File.write(picture, 'image')
+      effect = {'type' => 'browser', 'image' => picture, 'shots' => [{'image' => 'actual.png'}]}
+      state = {'inputs' => {'source' => source, 'fps' => 30},
+               'timeline' => {'asset_root' => dir, 'effects' => [effect]}, 'captions' => []}
+      sequence = Object.new
+      def sequence.package_files(_state)
+        {}
+      end
+      plan = MotionGate::ProjectArchive.new(state, sequence).plan
+      bundled = plan.dig('project','timeline','effects',0)
+      assert_equal 'inputs/source.mp4', plan.dig('project','inputs','source')
+      assert_equal bundled.fetch('image'), bundled.fetch('shots').first.fetch('image')
+      assert_equal picture, plan.fetch('files').fetch("assets/#{bundled.fetch('image')}")
+      assert_equal 2, plan.fetch('files').length
+      assert_equal picture, effect.fetch('image')
+      File.delete(picture)
+      assert_raises(MotionGate::InvalidEdit) { MotionGate::ProjectArchive.new(state, sequence).plan }
+    end
+  end
+
   def test_edit_reuses_untouched_window_and_retains_project
     example = File.expand_path('../../../examples/edit-comparison', __dir__)
     Dir.mktmpdir do |dir|

@@ -3,17 +3,17 @@
   "owner": {
     "name": "MaverickGH"
   },
-  "description": "Procedural video from code + VFX over real footage, for Claude Code — MotionGate & Legion VFX Suite.",
+  "description": "Procedural video from code + VFX over real footage, for Claude Code \u2014 MotionGate & Legion VFX Suite.",
   "plugins": [
     {
       "name": "motiongate",
       "source": "./plugins/motiongate",
-      "description": "Short procedural animations as single-file canvas videos — ink and neon styles built in or your own — built through storyboard check-ins and a contact-sheet self-review, rendered to MP4 with a headless browser and ffmpeg."
+      "description": "Short procedural animations as single-file canvas videos \u2014 ink and neon styles built in or your own \u2014 built through storyboard check-ins and a contact-sheet self-review, rendered to MP4 with a headless browser and ffmpeg."
     },
     {
       "name": "motiongate-vfx",
       "source": "./plugins/motiongate-vfx",
-      "description": "Legion VFX Suite 2.6: Ruby preview editor with direct panel editing, undo, comparison and visual checks. Python + FFmpeg."
+      "description": "Legion VFX Suite 2.7: Ruby timeline editor, VFX library and keyframes, audio mixing and portable ZIP projects. Python + FFmpeg."
     }
   ]
 }

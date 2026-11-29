@@ -14,6 +14,12 @@ let busy = false;
 let allIssues = null;
 let allHead = null;
 let beforeMode = false;
+let selectedEffect = null;
+let exporting = false;
+let packing = false;
+let placement = null;
+let animateInFrame = false;
+let keyGesture;
 
 function message(text, error = false) {
   $('status').textContent = text;
@@ -38,11 +44,33 @@ async function api(path, body) {
 
 function setBusy(value) {
   busy = value;
-  for (const button of document.querySelectorAll('#checkAll, #seek, #cue, #layer')) button.disabled = value;
+  for (const button of document.querySelectorAll('#checkAll, #seek, #cue, #layer, #showcaseEffect')) button.disabled = value;
   for (const button of document.querySelectorAll('#play, #sourceMode, .apply, #splitCue, #mergeCue, #moveBoundary')) {
     button.disabled = value || beforeMode;
   }
+  $('showcaseFields').disabled = value || beforeMode;
+  for (const id of ['pickGraphic', 'pasteGraphic', 'uploadSource', 'uploadOrigin', 'uploadGraphic']) {
+    $(id).disabled = value || beforeMode;
+  }
+  $('generationHint').hidden = project?.image_generation === true;
+  $('generateGraphic').disabled = value || beforeMode || !project?.image_generation;
+  $('generatePrompt').disabled = $('generateGraphic').disabled;
+  $('addEdge').disabled = value || beforeMode || $('edgeRows').children.length >= 24;
   $('undo').disabled = value || !project?.undo_available;
+  for (const control of document.querySelectorAll('.vfx-library button, #vfxScreens')) {
+    control.disabled = value || beforeMode;
+  }
+  syncKeyActions();
+  $('redo').disabled = value || !project?.redo_available;
+  $('clipTools').disabled = value || beforeMode;
+  $('audioTools').disabled = value || beforeMode;
+  $('exportMp4').disabled = exporting || value || !project;
+  $('packProject').disabled = packing || value || !project;
+  $('recoverProject').disabled = value || beforeMode || !$('checkpoint').value;
+  $('checkpoint').disabled = value || beforeMode;
+  for (const id of ['addEffect', 'deleteEffect', 'duplicateEffect', 'effectPreset']) {
+    $(id).disabled = value || beforeMode;
+  }
   $('compare').disabled = value || !current?.has_before;
 }
 
@@ -107,6 +135,15 @@ function activeLayers() {
     if (effect.type === 'panel' && items.has(`panel:${index}`)) {
       options.push(option(`panel:${index}`, effect.title || 'Плашка'));
     }
+    if (effect.variant === 'signal-flow' || effect.variant === 'icon-strip') {
+      const diagram = effect.variant === 'signal-flow';
+      const group = diagram ? effect.nodes : effect.items;
+      group.forEach((graphic, slot) => {
+        const key = `${diagram ? 'node' : 'glyph'}:${index}:${slot}`;
+        if (items.has(key)) options.push(option(key, graphic.label));
+      });
+      if (diagram) options.push(option(`edges:${index}`, 'Связи схемы'));
+    }
     if (effect.variant === 'presenter-stage') {
       for (const layer of effect.layers) {
         const key = `layer:${index}:${layer.id}`;
@@ -136,12 +173,15 @@ function layerSelection() {
     const item = activeItems().find((candidate) => candidate.id === key);
     return item ? {key, layer: {kind: 'presenter', crop: item.crop}, item} : null;
   }
-  const [, indexText, ...parts] = key.split(':');
+  const [kind, indexText, ...parts] = key.split(':');
   const index = Number(indexText);
   const effect = project.timeline.effects[index];
-  const layer = parts.length ? effect.layers.find((item) => item.id === parts.join(':')) : null;
+  if (kind === 'edges') return {key, index, effect, edges: true};
+  const slot = Number(parts[0]);
+  const graphic = kind === 'node' ? effect.nodes[slot] : kind === 'glyph' ? effect.items[slot] : null;
+  const layer = kind === 'layer' ? effect.layers.find((item) => item.id === parts.join(':')) : null;
   const item = activeItems().find((data) => data.id === key);
-  return {key, index, effect, layer, item};
+  return {key, index, effect, layer, item, graphic, slot};
 }
 
 function inputField(labelText, value, type = 'number') {
@@ -161,20 +201,316 @@ function rounded(value) {
   return Math.round(value * 100) / 100;
 }
 
+function showcaseEffects() {
+  return project.timeline.effects.flatMap((effect, index) => {
+    const phones = effect.type === 'browser' && effect.variant === 'phone-showcase';
+    const address = effect.type === 'cta' && effect.variant === 'address-hold';
+    return phones || address ? [{index, effect, phones}] : [];
+  });
+}
+
+function showcaseSelection() {
+  const value = $('showcaseEffect').value;
+  return showcaseEffects().find(({index}) => String(index) === value);
+}
+
+function syncShowcase(refresh = false) {
+  const entries = showcaseEffects();
+  $('showcase').hidden = entries.length === 0;
+  if (!entries.length) return;
+  const selected = entries.find(({index}) => String(index) === $('showcaseEffect').value);
+  if (selected && !refresh) return;
+  const active = entries.find(({effect}) => effect.start <= time && time < effect.end);
+  $('showcaseEffect').replaceChildren(option('', 'Выберите эффект'), ...entries.map(({index, effect, phones}) =>
+    option(index, `${clock(effect.start)} · ${phones ? effect.title || 'Телефоны' : effect.url}`)));
+  $('showcaseEffect').value = (selected ?? active)?.index ?? '';
+  showcaseFields();
+}
+
+function phoneRows() {
+  return [...$('phoneOrder').children];
+}
+
+function updatePhoneControls() {
+  const rows = phoneRows();
+  rows.forEach((row, slot) => {
+    row.querySelector('label > span').textContent = `Телефон ${slot + 1}`;
+    for (const button of row.querySelectorAll('button')) {
+      const direction = Number(button.dataset.direction);
+      button.disabled = !rows[slot + direction];
+      button.setAttribute('aria-label',
+        `Телефон ${slot + 1}: ${direction < 0 ? 'раньше' : 'позже'}`);
+    }
+  });
+}
+
+function phoneRow(screen, index) {
+  const row = document.createElement('li');
+  row.dataset.screen = index;
+  const label = inputField('', screen.label, 'text');
+  label.querySelector('input').maxLength = 44;
+  const heading = document.createElement('span');
+  label.prepend(heading);
+  row.append(label);
+  for (const direction of [-1, 1]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.direction = direction;
+    button.textContent = direction < 0 ? '↑' : '↓';
+    button.addEventListener('click', () => {
+      const rows = phoneRows();
+      const adjacent = rows[rows.indexOf(row) + direction];
+      if (!adjacent) return;
+      adjacent.insertAdjacentElement(direction < 0 ? 'beforebegin' : 'afterend', row);
+      updatePhoneControls();
+      if (button.disabled) label.querySelector('input').focus();
+      else button.focus();
+    });
+    row.append(button);
+  }
+  return row;
+}
+
+function addressDuration() {
+  const effect = showcaseSelection()?.effect;
+  if (!effect || effect.variant !== 'address-hold') return;
+  const hold = effect.end - $('showcaseStart').valueAsNumber - (effect.intro_seconds ?? .28);
+  $('addressHold').textContent = Number.isFinite(hold) ?
+    `Адрес неподвижен ${Math.max(0, hold).toFixed(2)} с · минимум 2 с` : '';
+}
+
+function showcaseFields() {
+  const selection = showcaseSelection();
+  $('showcaseForm').hidden = !selection;
+  $('showcasePhones').hidden = !selection?.phones;
+  $('showcaseAddress').hidden = !selection || selection.phones;
+  $('showcasePhones').disabled = $('showcasePhones').hidden;
+  $('showcaseAddress').disabled = $('showcaseAddress').hidden;
+  if (!selection) return;
+  const {effect, phones} = selection;
+  if (phones) {
+    $('showcaseTitle').value = effect.title ?? '';
+    $('phoneOrder').replaceChildren(...effect.screens.map(phoneRow));
+    updatePhoneControls();
+  } else {
+    $('showcaseUrl').value = effect.url;
+    $('showcaseSubtitle').value = effect.subtitle ?? '';
+    $('showcaseStart').value = effect.start;
+    addressDuration();
+  }
+}
+
+$('showcaseStart').addEventListener('input', addressDuration);
+$('showcaseEffect').addEventListener('change', () => run(async () => {
+  showcaseFields();
+  const effect = showcaseSelection()?.effect;
+  if (effect) {
+    await seek(effect.start + .45);
+  }
+}));
+$('showcaseForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (beforeMode) return;
+  const selection = showcaseSelection();
+  if (!selection) return;
+  const {index, effect, phones} = selection;
+  const edit = phones ? {
+    kind: 'showcase-phones', index, title: $('showcaseTitle').value,
+    screens: phoneRows().map((row) => ({screen: Number(row.dataset.screen),
+      label: row.querySelector('input').value}))
+  } : {
+    kind: 'showcase-address', index, url: $('showcaseUrl').value,
+    subtitle: $('showcaseSubtitle').value, start: $('showcaseStart').valueAsNumber
+  };
+  const start = edit.start ?? effect.start;
+  const target = start <= time && time < effect.end ? time : start + .45;
+  run(() => commit(edit, target));
+});
+
+const graphicIcons = {
+  map:'Карта', target:'Цель', page:'Документ', code:'Код', folder:'Папка',
+  layers:'Слои', remix:'Ремикс', prompt:'Терминал', spark:'Импульс', browser:'Браузер', arrow:'Стрелка'
+};
+
+function graphicSourceFields() {
+  $('graphicOriginGroup').hidden = !$('graphicImage').value.trim();
+}
+
+function updateGraphicFields(selected) {
+  const graphic = selected?.graphic;
+  $('graphicFields').hidden = !graphic;
+  $('graphicFields').disabled = !graphic;
+  if (!graphic) return;
+  const defaultAt = selected.effect.start + (selected.key.startsWith('glyph:') ? selected.slot*.12 : 0);
+  $('graphicAt').value = graphic.at ?? defaultAt;
+  $('graphicDetail').value = graphic.detail ?? '';
+  $('graphicIcon').replaceChildren(option('', 'Без пиктограммы'),
+    ...Object.entries(graphicIcons).map(([key, label]) => option(key, label)));
+  $('graphicIcon').value = graphic.icon ?? '';
+  $('graphicImage').value = graphic.image ?? '';
+  $('graphicOrigin').value = graphic.origin ?? '';
+  $('graphicSource').value = graphic.source ?? '';
+  graphicSourceFields();
+}
+
+function imageBytes(file) {
+  if (!file || file.size < 1 || file.size > 8 * 1024 * 1024) {
+    throw new Error('Выберите изображение до 8 МБ.');
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(reader.result.split(',', 2)[1]), {once: true});
+    reader.addEventListener('error', () => reject(new Error('Не удалось прочитать файл.')), {once: true});
+    reader.readAsDataURL(file);
+  });
+}
+
+async function attachGraphic(action, getInput) {
+  const selection = layerSelection();
+  const edit = layerEdit();
+  if (!selection?.graphic || !edit || busy || beforeMode || !$('layerForm').reportValidity()) return;
+  video.pause();
+  updatePlay();
+  const at = Math.min(selection.effect.end - 1/project.fps, Math.max(time, edit.at + .26));
+  await run(async () => {
+    const input = await getInput();
+    await commit(edit, at, `/api/graphics/${action}`, input);
+    if (action === 'generate') $('generatePrompt').value = '';
+  });
+}
+
+function uploadGraphic(file, filename = file?.name) {
+  return attachGraphic('upload', async () => ({
+    filename: filename || 'Скриншот из буфера',
+    origin: $('uploadOrigin').value,
+    source: $('uploadSource').value,
+    image: await imageBytes(file)
+  }));
+}
+
+$('pickGraphic').addEventListener('click', () => $('uploadGraphic').click());
+$('uploadGraphic').addEventListener('change', (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (file) uploadGraphic(file);
+});
+$('pasteGraphic').addEventListener('paste', (event) => {
+  const file = [...event.clipboardData.files].find((entry) => entry.type.startsWith('image/'));
+  if (!file) return message('Скопируйте изображение и нажмите ⌘V или Ctrl+V на этой кнопке.', true);
+  event.preventDefault();
+  uploadGraphic(file, 'Скриншот из буфера');
+});
+$('pasteGraphic').addEventListener('click', async () => {
+  try {
+    const entries = await navigator.clipboard.read();
+    for (const entry of entries) {
+      const format = entry.types.find((type) => ['image/png', 'image/webp', 'image/jpeg'].includes(type));
+      if (format) {
+        await uploadGraphic(await entry.getType(format), 'Скриншот из буфера');
+        return;
+      }
+    }
+  } catch (_) {
+    // Some browsers require the user to paste directly into the focused control.
+  }
+  message('Скопируйте изображение и нажмите ⌘V или Ctrl+V на кнопке «Вставить скриншот».');
+});
+$('generateGraphic').addEventListener('click', () => {
+  const prompt = $('generatePrompt').value.trim();
+  if (!prompt) return message('Опишите, какую иконку сгенерировать.', true);
+  attachGraphic('generate', async () => ({prompt}));
+});
+$('generatePrompt').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  $('generateGraphic').click();
+});
+
+function edgeRow(effect, edge, index) {
+  const row = document.createElement('div');
+  row.className = 'edge-row';
+  if (index !== undefined) row.dataset.edge = index;
+  const endpoints = document.createElement('div');
+  endpoints.className = 'fields';
+  for (const [field, label] of [['from','Откуда'], ['to','Куда']]) {
+    const wrap = document.createElement('label');
+    wrap.textContent = label;
+    const select = document.createElement('select');
+    select.name = field;
+    select.replaceChildren(...effect.nodes.map((node, slot) => option(slot, node.label)));
+    select.value = edge[field];
+    wrap.append(select);
+    endpoints.append(wrap);
+  }
+  const timing = document.createElement('div');
+  timing.className = 'fields';
+  for (const [name, label, value, type] of [
+    ['label','Подпись связи',edge.label ?? '', 'text'],
+    ['at','Импульс, с',edge.at ?? effect.start+.2,'number'],
+    ['seconds','Длительность, с',edge.seconds ?? .55,'number']]) {
+    const field = inputField(label, value, type);
+    const input = field.querySelector('input');
+    input.name = name;
+    if (type === 'text') input.required = false;
+    timing.append(field);
+  }
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = 'Удалить связь';
+  remove.addEventListener('click', () => {
+    if (busy || beforeMode) return;
+    row.remove();
+    $('addEdge').disabled = false;
+  });
+  row.append(endpoints, timing, remove);
+  return row;
+}
+
+$('graphicImage').addEventListener('input', graphicSourceFields);
+$('addEdge').addEventListener('click', () => {
+  const selection = layerSelection();
+  if (!selection?.edges || busy || beforeMode) return;
+  const effect = selection.effect;
+  const rows = $('edgeRows');
+  rows.append(edgeRow(effect, {from:0, to:1, at:effect.start,
+    seconds:Math.min(.55, effect.end-effect.start)}));
+  $('addEdge').disabled = rows.children.length >= 24;
+  rows.lastElementChild.querySelector('select').focus();
+});
+$('edgeForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const selection = layerSelection();
+  if (!selection?.edges || beforeMode) return;
+  const edges = [...$('edgeRows').children].map((row) => {
+    const field = (key) => row.querySelector(`[name="${key}"]`);
+    return {edge: row.dataset.edge === undefined ? null : Number(row.dataset.edge),
+      from: Number(field('from').value), to: Number(field('to').value),
+      label: field('label').value, at: field('at').valueAsNumber, seconds: field('seconds').valueAsNumber};
+  });
+  run(() => commit({kind:'diagram-edges', index: selection.index, edges}));
+});
+
 function layerFields() {
   const selected = layerSelection();
-  $('layerForm').hidden = !selected;
+  $('layerForm').hidden = !selected || Boolean(selected.edges);
+  $('edgeForm').hidden = !selected?.edges;
+  updateGraphicFields(selected);
+  if (selected?.edges) {
+    const effect = selected.effect;
+    $('edgeRows').replaceChildren(...(effect.edges ?? []).map((edge, i) => edgeRow(effect, edge, i)));
+    $('addEdge').disabled = busy || beforeMode || $('edgeRows').children.length >= 24;
+  }
   const isCrop = selected?.layer?.kind === 'presenter';
   $('sourceMode').hidden = !isCrop;
   if (!isCrop) switchSource(false);
-  if (!selected) {
+  if (!selected || selected.edges) {
     drawSelection();
     return;
   }
-  const {index, effect, layer, item} = selected;
+  const {index, effect, layer, item, graphic} = selected;
   let fields;
   if (!layer) {
-    const [x, y, r, b] = project.panel_boxes[index];
+    const [x, y, r, b] = graphic ? item.base_bounds ?? item.bounds : project.panel_boxes[index];
     fields = [['X, px', x], ['Y, px', y], ['Ширина, px', r - x], ['Высота, px', b - y]];
   } else if (isCrop) {
     fields = ['Слева, %', 'Сверху, %', 'Справа, %', 'Снизу, %'].map((label, i) =>
@@ -183,7 +519,8 @@ function layerFields() {
     fields = ['X, px', 'Y, px', 'Ширина, px', 'Высота, px'].map((label, i) => [label, rounded(item.box[i])]);
   }
   $('nameField').hidden = Boolean(layer && layer.kind !== 'text');
-  $('layerTitle').value = (layer ? layer.text : effect.title) || '';
+  $('layerNameLabel').textContent = graphic ? 'Подпись' : 'Текст плашки';
+  $('layerTitle').value = (graphic ? graphic.label : layer ? layer.text : effect.title) || '';
   $('fitField').hidden = !isCrop || selected.key === 'source-crop';
   $('cropHelp').hidden = !isCrop;
   $('fit').value = layer?.fit || 'cover';
@@ -225,16 +562,26 @@ function drawSelection(draft = false) {
   }
   const {layer, item} = selected;
   let box = item.bounds;
+  let angle = -(item.angle ?? 0);
   const isCrop = layer?.kind === 'presenter';
-  if (sourceMode && isCrop) box = numbers().map((n, i) => n * (i % 2 ? 19.2 : 10.8));
+  if (item.base_bounds) {
+    const [left,top,right,bottom] = item.base_bounds;
+    const [bx,by,w,h] = draft ? numbers() : [left,top,right-left,bottom-top];
+    const [x,y,scale,rotation] = effectPose(selected.effect,time);
+    const [ox,oy] = effectAnchor(selected.effect);
+    const [cx,cy] = turn((bx+w/2-ox)*scale,(by+h/2-oy)*scale,rotation);
+    box = [x+cx-w*scale/2,y+cy-h*scale/2,x+cx+w*scale/2,y+cy+h*scale/2];
+    angle = rotation;
+  } else if (sourceMode && isCrop) box = numbers().map((n, i) => n * (i % 2 ? 19.2 : 10.8));
   else if (!isCrop && (draft || item.box)) {
     const [x, y, w, h] = draft ? numbers() : item.box;
     box = [x, y, x + w, y + h];
   }
   node.hidden = !box.every(Number.isFinite);
+  node.classList.toggle('pending', item.visible === false);
   $('move').hidden = isCrop && !sourceMode;
   for (const handle of node.querySelectorAll('.corner')) handle.hidden = isCrop;
-  node.style.transform = !isCrop && item.angle ? `rotate(${-item.angle}deg)` : '';
+  node.style.transform = !isCrop && angle ? `rotate(${angle}deg)` : '';
   if (!node.hidden) place(node, box);
 }
 
@@ -247,9 +594,9 @@ function switchSource(active) {
   if (active) {
     video.pause();
     updatePlay();
-    if (!source.getAttribute('src')) {
+    if (source.getAttribute('src') !== `/source.mp4?revision=${project.revision}`) {
       source.preload = 'auto';
-      source.src = '/source.mp4';
+      source.src = `/source.mp4?revision=${project.revision}`;
     }
     source.currentTime = time;
   }
@@ -283,7 +630,10 @@ function showIssues() {
     button.addEventListener('click', () => run(async () => {
       await seek(issue.start);
       const key = issue.id.startsWith('front:') ? issue.id.replace('front:', 'panel:') : issue.id;
-      chooseLayer(key);
+      if (key.startsWith('cta:')) {
+        $('showcaseEffect').value = key.slice(4);
+        showcaseFields();
+      } else chooseLayer(key);
     }));
     li.append(button);
     if (issue.target) {
@@ -315,9 +665,584 @@ function combineIssues(issues) {
   return combined;
 }
 
+let mediaDuration = 0;
+
+async function uploadMedia(file) {
+  if (!file || file.size < 1 || file.size > 250*1024*1024) throw new Error('Выберите файл до 250 МБ.');
+  const extension = file.name.split('.').at(-1).toLowerCase();
+  const response = await fetch('/api/media/upload', {method:'POST',
+    headers:{'Content-Type':'application/octet-stream','X-MotionGate-Extension':extension,
+      'X-MotionGate-Token':project.token}, body:file});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Не удалось загрузить файл.');
+  return result;
+}
+
+function mediaButton(text, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = text;
+  button.addEventListener('click', action);
+  return button;
+}
+
+function clipRow(clip, index, offset) {
+  const row = document.createElement('li');
+  const duration = (clip.out-clip.in)/project.fps;
+  const title = mediaButton(`${clock(offset)}–${clock(offset+duration)}  ${clip.label}`, () => run(() => seek(offset)));
+  title.title = `Реплик CAPS в исходнике: ${clip.caption_count}`;
+  title.className = 'media-clip-title';
+  const details = document.createElement('details');
+  const heading = document.createElement('summary');
+  heading.textContent = 'Обрезка и склейки';
+  details.append(heading);
+  const form = document.createElement('form');
+  const fields = document.createElement('div');
+  fields.className = 'fields';
+  fields.append(inputField('Вход исходника, с', six(clip.in/project.fps)), inputField('Выход исходника, с', six(clip.out/project.fps)));
+  const buttons = document.createElement('div');
+  buttons.className = 'timeline-actions';
+  const apply = document.createElement('button');
+  apply.textContent = 'Применить обрезку';
+  const move = (target) => run(() => commit({kind:'clip-move', id:clip.id, index:target}, offset));
+  const earlier = mediaButton('↑ Раньше', () => move(index-1));
+  earlier.disabled = index === 0;
+  const later = mediaButton('↓ Позже', () => move(index+1));
+  later.disabled = index === project.media.clips.length-1;
+  const split = mediaButton('Разрезать у курсора', () => run(() => commit({kind:'clip-split', id:clip.id,
+    at:clip.in/project.fps+time-offset}, time)));
+  const remove = mediaButton('Удалить клип', () => run(() => commit({kind:'clip-delete', id:clip.id}, offset)));
+  remove.disabled = project.media.clips.length === 1;
+  buttons.append(apply, earlier, later, split, remove);
+  form.append(fields, buttons);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const [left,right] = [...fields.querySelectorAll('input')].map((input) => input.valueAsNumber);
+    run(() => commit({kind:'clip-trim', id:clip.id, in:left, out:right}, offset));
+  });
+  details.append(form);
+  row.append(title, details);
+  return row;
+}
+
+function six(n) {
+  return Number(n.toFixed(6));
+}
+
+function syncMedia() {
+  const latest = project.duration;
+  const exportEnd = $('exportEnd').valueAsNumber;
+  if (!Number.isFinite(exportEnd) || exportEnd >= mediaDuration-1e-6 || exportEnd > latest) $('exportEnd').value = latest;
+  $('seek').max = latest-1/project.fps;
+  mediaDuration = latest;
+  let offset = 0;
+  $('clipList').replaceChildren(...project.media.clips.map((clip, i) => {
+    const row = clipRow(clip, i, offset);
+    offset += (clip.out-clip.in)/project.fps;
+    return row;
+  }));
+  syncTracks();
+}
+
+$('addClip').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const file = $('clipFile').files[0], mask = $('clipMask').files[0], caps = $('clipCaps').files[0];
+  run(async () => {
+    message('Загружаю клип…');
+    if (caps?.size > 1.5*1024*1024) throw new Error('CAPS JSON должен занимать до 1,5 МБ.');
+    let captions = [];
+    if (caps) {
+      try { captions = JSON.parse(await caps.text()); }
+      catch (_) { throw new Error('Не удалось прочитать CAPS JSON.'); }
+    }
+    const media = await uploadMedia(file);
+    const matte = mask ? (await uploadMedia(mask)).file : null;
+    await commit({kind:'clip-add', file:media.file, label:file.name.slice(0,160), mask:matte, captions}, project.duration);
+    $('addClip').reset();
+  });
+});
+
+function syncTracks() {
+  const role = $('audioRole').value;
+  const track = project.media.tracks[role];
+  $('trackGain').value = track.gain_db;
+  $('trackMute').checked = track.mute;
+  $('audioList').replaceChildren(...track.items.map((item) => audioRow(role, item)));
+}
+
+function audioRow(role, item) {
+  const row = document.createElement('li');
+  const heading = document.createElement('summary');
+  heading.textContent = `${item.label} · ${item.at.toFixed(2)} с`;
+  const details = document.createElement('details');
+  const form = document.createElement('form');
+  const fields = document.createElement('div');
+  fields.className = 'fields';
+  for (const [key,label] of [['at','Старт, с'],['in','Вход, с'],['out','Выход, с'],
+    ['gain_db','Уровень, дБ'],['fade_in','Вход звука, с'],['fade_out','Выход звука, с']]) {
+    const field = inputField(label, six(item[key]));
+    field.querySelector('input').name = key;
+    fields.append(field);
+  }
+  const clipLabel = document.createElement('label');
+  clipLabel.textContent = 'Привязка старта';
+  const clip = document.createElement('select');
+  clip.replaceChildren(option('', 'Время монтажа'), ...project.media.clips.map((entry) => option(entry.id, entry.label)));
+  clip.value = item.clip ?? '';
+  clipLabel.append(clip);
+  const buttons = document.createElement('div');
+  buttons.className = 'timeline-actions';
+  const apply = document.createElement('button');
+  apply.textContent = 'Применить аудио';
+  const remove = mediaButton('Удалить аудио', () => run(() => commit({kind:'audio-delete', track:role, id:item.id})));
+  buttons.append(apply, remove);
+  form.append(clipLabel, fields, buttons);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries([...fields.querySelectorAll('input')].map((input) => [input.name,input.valueAsNumber]));
+    run(() => commit({kind:'audio-edit', track:role, id:item.id, label:item.label, clip:clip.value, ...values}));
+  });
+  details.append(heading, form);
+  row.append(details);
+  return row;
+}
+
+$('audioRole').addEventListener('change', syncTracks);
+$('trackMix').addEventListener('submit', (event) => {
+  event.preventDefault();
+  run(() => commit({kind:'audio-track', track:$('audioRole').value,
+    gain_db:$('trackGain').valueAsNumber, mute:$('trackMute').checked}));
+});
+$('addAudio').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const file = $('audioFile').files[0], track = $('audioRole').value;
+  run(async () => {
+    message('Загружаю звук…');
+    const info = await uploadMedia(file);
+    await commit({kind:'audio-add', track, file:info.file, label:file.name.slice(0,160), at:time});
+    $('addAudio').reset();
+  });
+});
+
+const keyNames = ['x','y','scale','angle','opacity'];
+const keyInputs = ['keyX','keyY','keyScale','keyAngle','keyOpacity'];
+
+function canAnimate(effect) {
+  return Boolean(effect && (['panel','diagram','cta'].includes(effect.type) || effect.variant === 'phone-showcase'));
+}
+
+function effectAnchor(effect) {
+  if (effect.transform_anchor) return effect.transform_anchor;
+  if (effect.box) return [(effect.box[0]+effect.box[2])/2, (effect.box[1]+effect.box[3])/2];
+  if (effect.variant === 'signal-flow') {
+    const boxes = effect.nodes.map((node) => node.box);
+    return [(Math.min(...boxes.map((box) => box[0]))+Math.max(...boxes.map((box) => box[2])))/2,
+      (Math.min(...boxes.map((box) => box[1]))+Math.max(...boxes.map((box) => box[3])))/2];
+  }
+  return ({'phone-showcase':[540,824],editorial:[540,1209],'icon-strip':[540,1220],
+    'address-hold':[540,1162]})[effect.variant] ?? (effect.type === 'panel' ? [540,1230] : [540,960]);
+}
+
+function effectPose(effect, at) {
+  const keys = effect.transform_keys ?? [];
+  if (!keys.length) return [...effectAnchor(effect), 1, 0, 1];
+  const right = keys.findIndex((key) => key.at > at);
+  if (right < 0) return keyNames.map((name) => keys.at(-1)[name]);
+  const a = keys[Math.max(0, right-1)], b = keys[right];
+  const amount = a === b ? 0 : (at-a.at)/(b.at-a.at);
+  return keyNames.map((name) => a[name]+(b[name]-a[name])*amount);
+}
+
+function activeKeyEffect() {
+  const effect = project?.timeline.effects[selectedEffect];
+  return canAnimate(effect) && time >= effect.start-1e-6 && time < effect.end ? effect : null;
+}
+
+function keyTime(effect) {
+  return six(Math.max(effect.start, Math.min((Math.ceil(effect.end*project.fps-1e-6)-1)/project.fps,
+    Math.round(time*project.fps)/project.fps)));
+}
+
+function syncKeyActions() {
+  const effect = activeKeyEffect();
+  const editable = Boolean(effect) && !busy && !beforeMode;
+  $('keyDrag').disabled = !editable;
+  $('saveKey').disabled = !editable;
+  $('deleteKey').disabled = !editable || !effect?.transform_keys?.some((key) => Math.abs(key.at-keyTime(effect)) < 1e-6);
+}
+
+function keyAnchor(position) {
+  const marker = $('keyAnchor');
+  marker.hidden = !position;
+  if (position) {
+    marker.style.left = `${position[0]/10.8}%`;
+    marker.style.top = `${position[1]/19.2}%`;
+  }
+}
+
+function syncKeys() {
+  const effect = project?.timeline.effects[selectedEffect];
+  $('keyEditor').hidden = !canAnimate(effect);
+  syncKeyActions();
+  if (!canAnimate(effect)) {
+    keyAnchor(null);
+    return;
+  }
+  const active = activeKeyEffect();
+  $('keyForm').hidden = !active;
+  $('keyMarkers').replaceChildren(...(effect.transform_keys ?? []).map((key) =>
+    mediaButton(`◆ ${clock(key.at)}`, () => run(() => seek(key.at)))));
+  if (!active) {
+    keyAnchor(null);
+    return;
+  }
+  const at = keyTime(effect);
+  $('keyTime').textContent = clock(at);
+  const [x,y,scale,angle,opacity] = effectPose(effect, at);
+  const values = [x,y,scale*100,angle,opacity*100];
+  keyInputs.forEach((id,i) => { $(id).value = six(values[i]); });
+  keyAnchor(animateInFrame && !beforeMode ? values : null);
+}
+
+function saveKey(at, values, index = selectedEffect) {
+  const [x,y,scale,angle,opacity] = values;
+  return commit({kind:'keyframe-save', index, at, x,y,scale,angle,opacity}, at);
+}
+
+$('keyDrag').addEventListener('click', () => {
+  if (!activeKeyEffect()) return;
+  animateInFrame = !animateInFrame;
+  $('keyDrag').setAttribute('aria-pressed', String(animateInFrame));
+  $('portrait').dataset.keying = animateInFrame;
+  syncKeys();
+});
+$('keyForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const effect = activeKeyEffect();
+  if (!effect || beforeMode) return;
+  const [x,y,scale,angle,opacity] = keyInputs.map((id) => $(id).valueAsNumber);
+  run(() => saveKey(keyTime(effect), [x,y,scale/100,angle,opacity/100]));
+});
+$('deleteKey').addEventListener('click', () => {
+  const effect = activeKeyEffect();
+  if (effect) run(() => commit({kind:'keyframe-delete', index:selectedEffect, at:keyTime(effect)}));
+});
+
+function arm(preset, files = []) {
+  video.pause();
+  updatePlay();
+  placement = {preset, files};
+  $('vfxPlacement').hidden = false;
+  $('portrait').dataset.placing = 'true';
+}
+
+function cancelPlacement() {
+  placement = null;
+  $('vfxPlacement').hidden = true;
+  $('portrait').dataset.placing = 'false';
+}
+$('cancelPlacement').addEventListener('click', cancelPlacement);
+for (const button of document.querySelectorAll('[data-vfx-preset]')) {
+  button.addEventListener('click', () => {
+    const preset = button.dataset.vfxPreset;
+    $('phoneAssets').hidden = preset !== 'phones';
+    if (preset === 'phones') cancelPlacement();
+    else arm(preset);
+  });
+}
+$('armPhones').addEventListener('click', () => {
+  const files = [...$('vfxScreens').files];
+  if (files.length < 1 || files.length > 3) return message('Выберите от одного до трёх скриншотов.', true);
+  arm('phones', files);
+});
+
+async function insertVfx(request, position) {
+  const minimum = request.preset === 'phones' ? .96*(request.files.length-1)+1.46 : .85;
+  const start = six(time);
+  const remaining = project.duration-start;
+  if (remaining < minimum-1e-6) throw new Error('Поставьте курсор раньше, чтобы эффект успел появиться.');
+  const length = Math.min(remaining, request.preset === 'phones' ? 4.8 : 3.2);
+  const screens = [];
+  for (const file of request.files) {
+    message('Загружаю скриншот…');
+    const image = await imageBytes(file);
+    const stored = await api('/api/vfx/image', {revision:project.revision, filename:file.name, image});
+    screens.push({image:stored.image, label:file.name.replace(/\.[^.]+$/, '').slice(0,44) || 'Экран'});
+  }
+  const previous = selectedEffect;
+  selectedEffect = project.timeline.effects.length;
+  try {
+    await commit({kind:'effect-add', preset:request.preset, position, start, end:start+length, screens}, start);
+  } catch (error) {
+    selectedEffect = previous;
+    throw error;
+  }
+}
+
+function effectLabel(effect) {
+  return effect.title || effect.url || effect.nodes?.[0]?.label || effect.type;
+}
+
+function effectFields() {
+  const effect = project.timeline.effects[selectedEffect];
+  $('effectForm').hidden = !effect;
+  syncKeys();
+  if (!effect) return;
+  $('effectStart').value = effect.start;
+  $('effectEnd').value = effect.end;
+  $('effectOrder').value = effect.z_index ?? 0;
+  $('effectPlane').value = effect.plane ?? (effect.type === 'spotlight' ? 'behind' : 'front');
+  $('effectPlane').disabled = ['orbit', 'spotlight'].includes(effect.type);
+  for (const button of $('timelineTracks').querySelectorAll('[data-effect]')) {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.effect) === selectedEffect));
+  }
+}
+
+function effectRow(effect, index) {
+  const line = document.createElement('li');
+  const label = document.createElement('span');
+  label.textContent = effectLabel(effect);
+  label.title = label.textContent;
+  const track = document.createElement('div');
+  track.className = 'time-track';
+  const bar = document.createElement('button');
+  bar.type = 'button';
+  bar.className = 'time-clip';
+  bar.dataset.effect = index;
+  bar.style.left = `${100*effect.start/project.duration}%`;
+  bar.style.width = `${100*(effect.end-effect.start)/project.duration}%`;
+  bar.title = `${clock(effect.start)}–${clock(effect.end)} · ${label.textContent}`;
+  bar.setAttribute('aria-label', label.textContent);
+  bar.textContent = effect.start.toFixed(2);
+  let origin;
+  let moved = false;
+  let draftStart = effect.start;
+  let ignoreClick = false;
+  bar.addEventListener('pointerdown', (event) => {
+    if (busy || beforeMode || event.button !== 0) return;
+    video.pause();
+    updatePlay();
+    origin = event.clientX;
+    draftStart = effect.start;
+    moved = false;
+    bar.setPointerCapture(event.pointerId);
+  });
+  bar.addEventListener('pointermove', (event) => {
+    if (origin === undefined) return;
+    const dx = event.clientX - origin;
+    if (!moved && Math.abs(dx) < 4) return;
+    moved = true;
+    const duration = effect.end - effect.start;
+    const snapped = Math.round((effect.start + dx*project.duration/track.clientWidth)*project.fps)/project.fps;
+    draftStart = Math.min(project.duration-duration, Math.max(0, snapped));
+    bar.style.left = `${100*draftStart/project.duration}%`;
+    bar.textContent = draftStart.toFixed(2);
+  });
+  bar.addEventListener('pointerup', () => {
+    origin = undefined;
+    if (!moved) return;
+    ignoreClick = true;
+    selectedEffect = index;
+    run(async () => {
+      try {
+        await commit({kind:'effect-timing', index, start:draftStart,
+          end:draftStart+effect.end-effect.start}, draftStart);
+      } catch (error) {
+        syncTimeline();
+        throw error;
+      }
+    });
+    setTimeout(() => { ignoreClick = false; }, 0);
+  });
+  bar.addEventListener('pointercancel', () => {
+    origin = undefined;
+    syncTimeline();
+  });
+  bar.addEventListener('click', () => {
+    if (ignoreClick || busy || beforeMode) return;
+    selectedEffect = index;
+    effectFields();
+    run(() => seek(effect.start));
+  });
+  track.addEventListener('click', (event) => {
+    if (event.target !== track || beforeMode || busy) return;
+    const rect = track.getBoundingClientRect();
+    run(() => seek((event.clientX-rect.left)*project.duration/rect.width));
+  });
+  track.append(bar);
+  line.append(label, track);
+  return line;
+}
+
+function syncTimeline() {
+  const effects = project.timeline.effects;
+  if (selectedEffect !== null && selectedEffect >= effects.length) selectedEffect = null;
+  $('emptyTimeline').hidden = effects.length > 0;
+  $('timelineTracks').replaceChildren(...effects.map(effectRow));
+  effectFields();
+}
+
+function effectEdit(event) {
+  event.preventDefault();
+  if (beforeMode || selectedEffect === null) return;
+  const start = $('effectStart').valueAsNumber;
+  const end = $('effectEnd').valueAsNumber;
+  run(() => commit({kind:'effect-timing', index:selectedEffect, start, end,
+    plane:$('effectPlane').value, z_index:$('effectOrder').valueAsNumber}, start));
+}
+
+$('effectForm').addEventListener('submit', effectEdit);
+$('addEffect').addEventListener('click', () => {
+  const preset = $('effectPreset').value;
+  const length = Math.min(project.duration, preset === 'address' ? 3 : 2.5);
+  const start = Math.max(0, Math.min(time, project.duration-length));
+  const previous = selectedEffect;
+  selectedEffect = project.timeline.effects.length;
+  run(async () => {
+    try { await commit({kind:'effect-add', preset, start, end:start+length}, start); }
+    catch (error) { selectedEffect = previous; throw error; }
+  });
+});
+$('deleteEffect').addEventListener('click', () => {
+  const index = selectedEffect;
+  if (index === null) return;
+  run(() => commit({kind:'effect-delete', index}));
+});
+$('duplicateEffect').addEventListener('click', () => {
+  const index = selectedEffect;
+  const effect = project.timeline.effects[index];
+  if (!effect) return;
+  const length = effect.end-effect.start;
+  const start = Math.max(0, Math.min(effect.end, project.duration-length));
+  selectedEffect = project.timeline.effects.length;
+  run(async () => {
+    try { await commit({kind:'effect-duplicate', index, start, end:start+length}, start); }
+    catch (error) { selectedEffect = index; throw error; }
+  });
+});
+
+function syncProjectTools() {
+  const formatter = new Intl.DateTimeFormat('ru', {dateStyle:'short', timeStyle:'medium'});
+  const checkpoints = project.checkpoints ?? [];
+  const current = checkpoints.find((item) => item.revision === project.revision);
+  $('autosaveStatus').textContent = [
+    project.recovered ? 'Проект открыт из автосохранения' : 'Автосохранение включено',
+    `версия ${project.revision}`,
+    current ? formatter.format(new Date(current.saved_at*1000)) : ''
+  ].filter(Boolean).join(' · ');
+  const selected = $('checkpoint').value;
+  const older = checkpoints.filter((item) => item.revision < project.revision);
+  $('checkpoint').replaceChildren(option('', older.length ? 'Выберите версию' : 'Предыдущих версий пока нет'),
+    ...older.map((item) => option(item.revision,
+      `Версия ${item.revision} · ${formatter.format(new Date(item.saved_at*1000))}`)));
+  $('checkpoint').value = older.some((item) => String(item.revision) === selected) ? selected : '';
+  $('recoverProject').disabled = busy || beforeMode || !$('checkpoint').value;
+  const archive = $('archiveDownload');
+  if (!archive.hidden && Number(archive.dataset.revision) !== project.revision) {
+    $('archiveStatus').textContent = `ZIP готов · версия ${archive.dataset.revision}`;
+  }
+}
+
+$('checkpoint').addEventListener('change', () => {
+  $('recoverProject').disabled = busy || beforeMode || !$('checkpoint').value;
+});
+$('recoverProject').addEventListener('click', () => {
+  if (!$('checkpoint').value || beforeMode) return;
+  const checkpoint = Number($('checkpoint').value);
+  run(async () => {
+    const result = await api('/api/recover', {revision:project.revision, checkpoint});
+    project = await api('/api/project');
+    if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
+    current = null;
+    allIssues = null;
+    allHead = null;
+    $('checkpoint').value = '';
+    switchSource(false);
+    await seek(time, true);
+    message(`Восстановлена версия ${checkpoint} · ${$('status').textContent}`);
+  });
+});
+
+$('packProject').addEventListener('click', async () => {
+  if (packing || !project) return;
+  packing = true;
+  $('packProject').disabled = true;
+  const link = $('archiveDownload');
+  const label = $('archiveStatus');
+  link.hidden = true;
+  label.textContent = 'Собираю проект…';
+  try {
+    let job = await api('/api/archive', {revision:project.revision});
+    while (job.status === 'rendering') {
+      label.textContent = `ZIP · ${job.progress}%`;
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      job = await api(`/api/archive/${job.key}`);
+    }
+    if (job.status !== 'ready') throw new Error(job.error || 'ZIP не собран.');
+    link.href = job.url;
+    link.dataset.revision = job.revision;
+    link.hidden = false;
+    label.textContent = `ZIP готов · версия ${job.revision}`;
+  } catch (error) {
+    label.textContent = error.message;
+  } finally {
+    packing = false;
+    $('packProject').disabled = busy;
+  }
+});
+
+function syncAudio() {
+  const link = $('exportDownload');
+  if (!link.hidden && Number(link.dataset.revision) !== project.revision) {
+    $('exportStatus').textContent = `MP4 готов · версия ${link.dataset.revision}`;
+  }
+  const audio = project.timeline.source_audio ?? {};
+  $('sourceGain').value = audio.gain_db ?? 0;
+  $('sourceMute').checked = audio.mute ?? false;
+}
+
+$('sourceAudio').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!beforeMode) run(() => commit({kind:'source-audio', gain_db:$('sourceGain').valueAsNumber,
+    mute:$('sourceMute').checked}));
+});
+
+$('exportMp4').addEventListener('click', async () => {
+  if (exporting || !project) return;
+  exporting = true;
+  $('exportMp4').disabled = true;
+  $('exportDownload').hidden = true;
+  const label = $('exportStatus');
+  label.textContent = 'Готовлю экспорт…';
+  try {
+    const start = $('exportStart').valueAsNumber;
+    const end = $('exportEnd').valueAsNumber;
+    if (![start, end].every(Number.isFinite)) throw new Error('Укажите начало и конец экспорта.');
+    let job = await api('/api/export', {revision:project.revision, width:Number($('exportWidth').value), start, end});
+    while (job.status === 'rendering') {
+      label.textContent = `Экспорт · ${job.progress}%`;
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      job = await api(`/api/export/${job.key}`);
+    }
+    if (job.status !== 'ready') throw new Error(job.error || 'Экспорт не завершён.');
+    $('exportDownload').href = job.url;
+    $('exportDownload').dataset.revision = job.revision;
+    $('exportDownload').hidden = false;
+    const width = job.settings.width;
+    label.textContent = job.revision === project.revision ? `MP4 готов · ${width} × ${width*16/9}` :
+      `MP4 готов · версия ${job.revision}`;
+  } catch (error) {
+    label.textContent = error.message;
+  } finally {
+    exporting = false;
+    $('exportMp4').disabled = busy;
+  }
+});
+
 function updateCounter() {
   $('counter').textContent = `${clock(time)} / ${clock(project.duration)}`;
   $('seek').value = time;
+  $('timelineTracks').style.setProperty('--playhead', `${100*time/project.duration}%`);
 }
 
 function updatePlay() {
@@ -325,6 +1250,7 @@ function updatePlay() {
 }
 
 async function seek(seconds, refresh = false) {
+  if (refresh || !mediaDuration) syncMedia();
   time = Math.max(0, Math.min(project.duration - 1 / project.fps, seconds));
   video.pause();
   updatePlay();
@@ -344,6 +1270,15 @@ async function seek(seconds, refresh = false) {
   if (sourceMode) source.currentTime = time;
   syncCues(false);
   syncLayers(true);
+  syncShowcase(refresh);
+  syncKeys();
+  if (refresh || !$('timelineTracks').dataset.ready) {
+    syncTimeline();
+    syncAudio();
+    syncProjectTools();
+    if (project.recovered) $('projectTools').open = true;
+    $('timelineTracks').dataset.ready = 'true';
+  }
   showIssues();
   drawSelection();
 }
@@ -361,6 +1296,7 @@ function setComparison(active) {
   $('viewLabel').hidden = !active;
   if (!active && current && video.getAttribute('src') !== current.url) video.src = current.url;
   drawSelection();
+  syncKeys();
 }
 
 $('compare').addEventListener('click', () => run(async () => {
@@ -378,34 +1314,36 @@ $('compare').addEventListener('click', () => run(async () => {
   message(beforeMode ? `До правки · ${clock(time)}` : `После правки · ${clock(time)}`);
 }));
 
-function undo() {
-  if (!project?.undo_available) return;
+function restoreHistory(action) {
+  if (!project?.[`${action}_available`]) return;
   run(async () => {
-    const result = await api('/api/undo', {revision:project.revision});
+    const result = await api(`/api/${action}`, {revision:project.revision});
     project = await api('/api/project');
     if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
     const [start,end] = result.interval;
     allIssues = null;
     allHead = null;
     await seek(time >= start && time < end ? time : start, true);
-    message(`Отменено · ${$('status').textContent}`);
+    message(`${action === 'redo' ? 'Повторено' : 'Отменено'} · ${$('status').textContent}`);
   });
 }
 
-$('undo').addEventListener('click', undo);
+$('undo').addEventListener('click', () => restoreHistory('undo'));
+$('redo').addEventListener('click', () => restoreHistory('redo'));
 document.addEventListener('keydown', (event) => {
   const typing = event.target.closest('input, textarea, select, [contenteditable]');
-  if (!typing && !busy && !event.shiftKey && (event.metaKey || event.ctrlKey) &&
-      event.key.toLowerCase() === 'z' && project?.undo_available) {
+  const action = event.shiftKey ? 'redo' : 'undo';
+  if (!typing && !busy && (event.metaKey || event.ctrlKey) &&
+      event.key.toLowerCase() === 'z' && project?.[`${action}_available`]) {
     event.preventDefault();
-    undo();
+    restoreHistory(action);
   }
 });
 
-async function commit(edit, at = time) {
+async function commit(edit, at = time, endpoint = '/api/edit', input = {}) {
   const selectedCue = $('cue').value;
-  message('Сохраняю правку…');
-  const result = await api('/api/edit', {revision: project.revision, edit});
+  message(endpoint.endsWith('/generate') ? 'Генерирую иконку…' : 'Сохраняю правку…');
+  const result = await api(endpoint, {...input, revision: project.revision, edit});
   project = await api('/api/project');
   if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
   allIssues = null;
@@ -450,11 +1388,14 @@ $('showHead').addEventListener('change', drawHead);
 function layerEdit() {
   const selected = layerSelection();
   if (!selected) return;
-  const {index, layer, key} = selected;
+  const {index, layer, key, graphic, slot} = selected;
   const title = $('layerTitle').value;
   const [x, y, w, h] = numbers();
   let edit;
   if (key === 'source-crop') edit = {kind: 'source-crop', chunk: current.chunk, crop: [x, y, w, h].map((n) => n / 100)};
+  else if (graphic) edit = {kind:'graphic-item', index, item: slot, title, box:[x,y,x+w,y+h],
+    detail:$('graphicDetail').value, at:$('graphicAt').valueAsNumber, icon:$('graphicIcon').value,
+    image:$('graphicImage').value, origin:$('graphicOrigin').value, source:$('graphicSource').value};
   else if (!layer) edit = {kind: 'panel', index, title, box: [x, y, x + w, y + h]};
   else if (layer.kind === 'presenter') edit = {kind: 'crop', index, layer: layer.id, crop: [x, y, w, h].map((n) => n / 100), fit: $('fit').value};
   else {
@@ -502,6 +1443,10 @@ function pick(x, y) {
   return activeItems().filter((item) => item.hit).sort((a,b) => b.order-a.order).find((item) => {
     const [left, top, right, bottom] = item.bounds;
     if (x < left || x > right || y < top || y > bottom) return false;
+    if (item.corners) return item.corners.every(([ax,ay],i) => {
+      const [bx,by] = item.corners[(i+1)%4];
+      return (bx-ax)*(y-ay)-(by-ay)*(x-ax) >= -1e-6;
+    });
     if (!item.angle) return true;
     const [bx,by,w,h] = item.box;
     const [dx,dy] = turn(x-bx-w/2,y-by-h/2,item.angle);
@@ -525,6 +1470,21 @@ function drawSize(dx, dy) {
 portrait.addEventListener('pointerdown', (event) => {
   if (busy || beforeMode || event.button !== 0 || !event.isPrimary) return;
   const [x,y] = inDesign(event);
+  if (placement) {
+    const request = placement;
+    cancelPlacement();
+    run(() => insertVfx(request, [Math.round(x),Math.round(y)]));
+    return;
+  }
+  if (animateInFrame && activeKeyEffect() && !sourceMode) {
+    video.pause();
+    updatePlay();
+    const effect = activeKeyEffect();
+    const at = keyTime(effect);
+    keyGesture = {id:event.pointerId, x,y, at, index:selectedEffect, values:effectPose(effect,at)};
+    portrait.setPointerCapture(event.pointerId);
+    return;
+  }
   const corner = event.target.dataset.corner;
   const move = event.target === $('move');
   if (!corner && !move) {
@@ -536,16 +1496,25 @@ portrait.addEventListener('pointerdown', (event) => {
     }
     video.pause();
     updatePlay();
+    const effectIndex = Number(hit.id.split(':')[1]);
+    if (canAnimate(project.timeline.effects[effectIndex])) {
+      selectedEffect = effectIndex;
+      effectFields();
+    }
+    if (hit.id.startsWith('phone:')) return;
     chooseLayer(hit.id);
   }
   const chosen = layerSelection();
   if (!chosen?.item) return;
   video.pause();
   updatePlay();
-  const minHeight = chosen.effect?.variant === 'editorial' ? 173+44*(chosen.effect.lines?.length || 0) : 180;
+  const node = chosen.key.startsWith('node:');
+  const minHeight = chosen.graphic ? (node ? ($('graphicDetail').value.trim() ? 116 : 78) : 150) :
+    chosen.effect?.variant === 'editorial' ? 173+44*(chosen.effect.lines?.length || 0) : 180;
   const values = numbers();
-  drag = {x,y,values,corner,moved:false,id:event.pointerId,angle:chosen.item.angle || 0,
-    minW:chosen.layer ? Math.max(18,values[2]*.1) : 240,
+  const projected = chosen.item.base_bounds ? effectPose(chosen.effect,time) : null;
+  drag = {x,y,values,corner,projected,moved:false,id:event.pointerId,angle:chosen.item.angle || 0,
+    minW:chosen.graphic ? (node ? 140 : 96) : chosen.layer ? Math.max(18,values[2]*.1) : 240,
     minH:chosen.layer ? Math.max(18,values[3]*.1) : minHeight,
     maxW:chosen.layer ? Math.min(3240,values[2]*5) : 2160,
     maxH:chosen.layer ? Math.min(5760,values[3]*5) : 3840};
@@ -554,20 +1523,43 @@ portrait.addEventListener('pointerdown', (event) => {
 
 portrait.addEventListener('pointermove', (event) => {
   const [x,y] = inDesign(event);
+  if (keyGesture && keyGesture.id === event.pointerId) {
+    const {values} = keyGesture;
+    keyAnchor([values[0]+x-keyGesture.x, values[1]+y-keyGesture.y]);
+    return;
+  }
   if (!drag) {
     portrait.dataset.draggable = !busy && !beforeMode && !sourceMode && Boolean(pick(x,y));
     return;
   }
   if (event.pointerId !== drag.id) return;
-  const dx = x-drag.x, dy = y-drag.y;
+  let dx = x-drag.x, dy = y-drag.y;
   if (!drag.moved && Math.hypot(dx,dy) < 9) return;
   drag.moved = true;
   portrait.dataset.dragging = true;
+  if (drag.projected) {
+    const [, , scale, angle] = drag.projected;
+    [dx,dy] = turn(dx/scale,dy/scale,-angle);
+  }
   if (drag.corner) drawSize(dx,dy);
   else moveDraft(dx/(sourceMode ? 10.8 : 1),dy/(sourceMode ? 19.2 : 1),drag.values);
 });
 
 function endDrag(event, commitDrag) {
+  if (keyGesture && event.pointerId === keyGesture.id) {
+    const gesture = keyGesture;
+    keyGesture = null;
+    const [x,y] = inDesign(event);
+    const dx = x-gesture.x, dy = y-gesture.y;
+    if (commitDrag && Math.hypot(dx,dy) >= 8) {
+      const [ox,oy,...rest] = gesture.values;
+      run(async () => {
+        try { await saveKey(gesture.at, [Math.round(ox+dx), Math.round(oy+dy), ...rest], gesture.index); }
+        finally { syncKeys(); }
+      });
+    } else syncKeys();
+    return;
+  }
   if (!drag || event.pointerId !== drag.id) return;
   const finished = drag;
   drag = null;
@@ -575,7 +1567,10 @@ function endDrag(event, commitDrag) {
   if (!finished.moved) return;
   if (commitDrag) {
     const edit = layerEdit();
-    if (edit) run(() => commit(edit));
+    if (edit) run(async () => {
+      try { await commit(edit); }
+      catch (error) { layerFields(); throw error; }
+    });
   } else layerFields();
 }
 
@@ -628,7 +1623,10 @@ $('seek').addEventListener('change', () => run(() => seek($('seek').valueAsNumbe
 $('play').addEventListener('click', () => run(async () => {
   if (sourceMode) switchSource(false);
   if (video.paused) await video.play();
-  else video.pause();
+  else {
+    video.pause();
+    syncKeys();
+  }
   updatePlay();
 }));
 video.addEventListener('timeupdate', () => {
@@ -637,6 +1635,8 @@ video.addEventListener('timeupdate', () => {
   updateCounter();
   syncLayers(false);
   drawSelection();
+  const effect = activeKeyEffect();
+  keyAnchor(effect && animateInFrame ? effectPose(effect,time) : null);
 });
 video.addEventListener('ended', () => {
   updatePlay();
@@ -683,6 +1683,7 @@ run(async () => {
   project = await api('/api/project');
   $('headToggle').hidden = !project.head_track;
   $('seek').max = project.duration - 1 / project.fps;
+  $('exportEnd').value = project.duration;
   $('seek').step = 'any';
   drawGuide();
   await seek(0);
