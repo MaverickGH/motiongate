@@ -148,6 +148,25 @@ class PreviewProjectTest < Minitest::Test
     refute effect['transform_keys'].last.key?('ease')
   end
 
+  def test_reference_rhythm_respects_caps_and_existing_joins
+    cue = {'start' => 2.95, 'end' => 3.2, 'text' => 'ЭТА РЕПЛИКА',
+           'words' => [{'start' => 2.95, 'end' => 2.95, 'text' => 'ЭТА'},
+                       {'start' => 2.95, 'end' => 3.2, 'text' => 'РЕПЛИКА'}]}
+    state = {'captions' => [cue], 'timeline' => {}}
+    sequence = MotionGate::PreviewSequence.new(source: 'video.mp4', mask: 'mask.mkv',
+                                                frames: 240, fps: 30, cache: Dir.tmpdir,
+                                                project_file: 'demo.json')
+    edit = {'kind' => 'reference-rhythm', 'reference_duration' => 8, 'cuts' => [3,6], 'zoom' => 1.12}
+    plan = sequence.reference_plan(state, edit)
+    assert_equal [88, 180], plan['frames']
+    assert_equal %w[adjusted cut], plan['rows'].map { |row| row['status'] }
+    assert_equal [0, 8], sequence.edit(state, edit)
+    assert_equal [cue], state['captions']
+    assert_equal [[0, 88, nil], [88, 180, 1.12], [180, 240, nil]],
+                 sequence.view(state)['clips'].map { |clip| clip.values_at('in', 'out', 'zoom') }
+    assert_empty sequence.reference_plan(state, edit)['frames']
+  end
+
   def test_clip_trim_split_and_move_keep_source_caption_times
     example = File.expand_path('../../../examples/edit-comparison', __dir__)
     Dir.mktmpdir do |dir|

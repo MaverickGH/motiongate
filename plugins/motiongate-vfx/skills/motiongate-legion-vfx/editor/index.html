@@ -22,6 +22,7 @@
       <div class="workspace-tabs" role="tablist" aria-label="Библиотека">
         <button type="button" id="tab-media" role="tab" aria-controls="scope-media" aria-selected="true" data-workspace-tab="media">Медиа</button>
         <button type="button" id="tab-library" role="tab" aria-controls="scope-library" aria-selected="false" data-workspace-tab="library">VFX</button>
+        <button type="button" id="tab-reference" role="tab" aria-controls="scope-reference" aria-selected="false" data-workspace-tab="reference">Референс</button>
         <button type="button" id="tab-project" role="tab" aria-controls="scope-project" aria-selected="false" data-workspace-tab="project">Проект</button>
       </div>
 <div id="scope-media" class="workspace-pane" role="tabpanel" aria-labelledby="tab-media">
@@ -58,6 +59,30 @@
         </div>
       </div>
 </section></div>
+<div id="scope-reference" class="workspace-pane" role="tabpanel" aria-labelledby="tab-reference" hidden>
+  <section class="reference-pane">
+    <h2>Ритм по референсу</h2>
+    <form id="referenceUpload">
+      <label>Видео до 120 секунд <input id="referenceFile" type="file" accept=".mp4,.mov,.mkv,.webm" required></label>
+      <button id="scanReference" class="apply">Разобрать ролик</button>
+    </form>
+    <output id="referenceStatus" class="quiet" aria-live="polite"></output>
+    <div id="referenceResult" hidden>
+      <video id="referenceVideo" controls playsinline preload="metadata" aria-label="Превью референса"></video>
+      <p id="referencePreviewError" class="quiet" hidden>Браузер не воспроизводит этот формат. Список склеек доступен.</p>
+      <label>Чувствительность <input id="referenceSensitivity" type="range" min="0.10" max="0.65" step="0.01" value="0.57"></label>
+      <form id="referenceManual" class="reference-manual">
+        <label>Склейка, с <input id="referenceSeconds" type="number" min="0.01" step="any" required></label>
+        <button type="submit">Добавить</button>
+      </form>
+      <p id="referenceSummary" class="quiet" aria-live="polite"></p>
+      <label class="head-toggle"><input id="referenceZoom" type="checkbox"> Чередовать планы с приближением 112%</label>
+      <button id="applyReference" class="apply" type="button" disabled>Применить к монтажу</button>
+      <div class="reference-columns"><span>Референс</span><span>Монтаж</span></div>
+      <ol id="referenceCuts" class="reference-cuts"></ol>
+    </div>
+  </section>
+</div>
 <div id="scope-project" class="workspace-pane" role="tabpanel" aria-labelledby="tab-project" hidden>
 <section><h2>Проект и файлы</h2>      <div class="exports"><a href="/export/timeline.json" download="timeline.json">Таймлайн JSON</a><a href="/export/captions.json" download="captions.json">CAPS JSON</a></div>
       <details class="delivery" id="projectTools">

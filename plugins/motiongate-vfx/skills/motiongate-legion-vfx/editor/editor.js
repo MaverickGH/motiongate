@@ -74,6 +74,7 @@ function setBusy(value) {
   }
   $('compare').disabled = value || !current?.has_before;
   trimButtons();
+  referenceControls();
 }
 
 async function run(work) {
@@ -670,10 +671,10 @@ function combineIssues(issues) {
 
 let mediaDuration = 0;
 
-async function uploadMedia(file) {
+async function uploadMedia(file, endpoint = '/api/media/upload') {
   if (!file || file.size < 1 || file.size > 250*1024*1024) throw new Error('Выберите файл до 250 МБ.');
   const extension = file.name.split('.').at(-1).toLowerCase();
-  const response = await fetch('/api/media/upload', {method:'POST',
+  const response = await fetch(endpoint, {method:'POST',
     headers:{'Content-Type':'application/octet-stream','X-MotionGate-Extension':extension,
       'X-MotionGate-Token':project.token}, body:file});
   const result = await response.json();
@@ -701,6 +702,7 @@ function workspaceTab(name, focus = false) {
     $(peer.getAttribute('aria-controls')).hidden = !active;
   }
   if (focus) tab.focus();
+  drawReferenceMarks();
 }
 
 for (const tab of document.querySelectorAll('[data-workspace-tab]')) {
@@ -939,6 +941,7 @@ function rulerTicks() {
     pieces.append(tick);
   }
   ruler.replaceChildren(pieces);
+  drawReferenceMarks();
 }
 
 function rangeBlock(className, start, end) {
@@ -1213,6 +1216,167 @@ new ResizeObserver(() => {
   drawWaves();
 }).observe(montageScroll);
 
+let reference;
+let referencePlan;
+let referenceAttempt = 0;
+const referenceVideo = $('referenceVideo');
+
+function referenceControls() {
+  $('scanReference').disabled = busy || !project;
+  $('applyReference').disabled = busy || beforeMode || referencePlan?.revision !== project?.revision ||
+    !referencePlan?.frames.length;
+}
+
+function detectedCuts() {
+  const threshold = .75-Number($('referenceSensitivity').value);
+  const strongest = reference.candidates.filter(({score}) => score >= threshold).sort((a,b) => b.score-a.score);
+  const chosen = reference.manual.map(at => ({at}));
+  for (const cut of strongest) {
+    if (chosen.length >= 60) break;
+    if (chosen.every(({at}) => Math.abs(cut.at-at) >= .25)) chosen.push(cut);
+  }
+  return chosen.sort((a,b) => a.at-b.at);
+}
+
+function chosenReferenceCuts() {
+  return detectedCuts().filter(({at}) => !reference.excluded.has(at)).map(({at}) => at);
+}
+
+function drawReferenceMarks() {
+  const ruler = $('montageRuler');
+  for (const marker of ruler.querySelectorAll('.reference-mark')) marker.remove();
+  if ($('scope-reference').hidden || !referencePlan || !project) return;
+  for (const frame of referencePlan.frames) {
+    const marker = document.createElement('span');
+    marker.className = 'reference-mark';
+    marker.style.left = framePercent(frame);
+    ruler.append(marker);
+  }
+}
+
+function renderReferenceCuts() {
+  const planned = new Map((referencePlan?.rows ?? []).map(row=>[row.at,row]));
+  const focusedCut = document.activeElement?.dataset.referenceCut;
+  $('referenceCuts').replaceChildren(...detectedCuts().map(({at,score})=>{
+    const row = document.createElement('li');
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.dataset.referenceCut = at;
+    toggle.checked = !reference.excluded.has(at);
+    toggle.setAttribute('aria-label', `Использовать склейку ${clock(at)}`);
+    toggle.addEventListener('change', () => {
+      if (toggle.checked) reference.excluded.delete(at);
+      else reference.excluded.add(at);
+      refreshReferencePlan();
+    });
+    const view = mediaButton(clock(at), () => {
+      if (referenceVideo.readyState) {
+        referenceVideo.pause();
+        referenceVideo.currentTime = at;
+      }
+    });
+    view.title = score === undefined ? 'Ручная отметка' : `Скачок изображения · ${Math.round(score*100)}%`;
+    const match = planned.get(at);
+    const status = document.createElement('span');
+    if (match?.status === 'skipped') status.textContent = 'Пропуск';
+    else if (match) {
+      const jump = mediaButton(clock(match.frame/project.fps), () => frameClick(match.frame));
+      jump.title = match.status === 'existing' ? 'Уже есть склейка' :
+        match.status === 'adjusted' ? 'Сдвиг к безопасной границе CAPS' : 'Новая склейка';
+      status.append(jump);
+    }
+    row.append(toggle,view,status);
+    return row;
+  }));
+  if (focusedCut) $('referenceCuts').querySelector(`[data-reference-cut="${focusedCut}"]`)?.focus({preventScroll:true});
+  drawReferenceMarks();
+}
+
+async function refreshReferencePlan() {
+  const attempt = ++referenceAttempt;
+  referencePlan = null;
+  referenceControls();
+  if (!reference) return;
+  const cuts = chosenReferenceCuts();
+  const revision = project.revision;
+  const summary = $('referenceSummary');
+  renderReferenceCuts();
+  if (!cuts.length) {
+    summary.textContent = 'Склейки не выбраны. Измените чувствительность или добавьте отметку.';
+    return;
+  }
+  summary.textContent = 'Распределяю склейки по монтажу…';
+  try {
+    const plan = await api('/api/reference/plan', {revision, reference_duration:reference.duration, cuts});
+    if (attempt !== referenceAttempt || plan.revision !== project.revision) return;
+    referencePlan = plan;
+    const adjusted = plan.rows.filter(row=>row.status === 'adjusted').length;
+    const skipped = plan.rows.filter(row=>row.status === 'skipped').length;
+    summary.textContent = `Новых склеек: ${plan.frames.length} · сдвинуто: ${adjusted} · пропущено: ${skipped}`;
+    renderReferenceCuts();
+  } catch (error) {
+    if (attempt === referenceAttempt) summary.textContent = error.message;
+  } finally {
+    if (attempt === referenceAttempt) referenceControls();
+  }
+}
+
+$('referenceUpload').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const file = $('referenceFile').files[0];
+  run(async () => {
+    const label = $('referenceStatus');
+    label.textContent = 'Ищу склейки…';
+    try {
+      const analyzed = await uploadMedia(file, '/api/reference/scan');
+      if (referenceVideo.src.startsWith('blob:')) URL.revokeObjectURL(referenceVideo.src);
+      $('referencePreviewError').hidden = true;
+      referenceVideo.hidden = false;
+      referenceVideo.src = URL.createObjectURL(file);
+      reference = {...analyzed, manual:[], excluded:new Set()};
+      $('referenceResult').hidden = false;
+      $('referenceSeconds').max = Math.max(.01, Math.floor((reference.duration-.001)*100)/100);
+      label.textContent = `${clock(reference.duration)} · ${reference.width} × ${reference.height}`;
+      await refreshReferencePlan();
+    } catch (error) {
+      label.textContent = error.message;
+      throw error;
+    }
+  });
+});
+$('referenceSensitivity').addEventListener('change', () => refreshReferencePlan());
+$('referenceManual').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!reference) return;
+  const input = $('referenceSeconds');
+  const at = six(input.valueAsNumber);
+  if (at <= 0 || at >= reference.duration || reference.manual.length >= 60) return;
+  if (!reference.manual.includes(at)) reference.manual.push(at);
+  reference.excluded.delete(at);
+  input.value = '';
+  refreshReferencePlan();
+});
+referenceVideo.addEventListener('error', () => {
+  referenceVideo.hidden = true;
+  $('referencePreviewError').hidden = false;
+});
+referenceVideo.addEventListener('seeked', () => {
+  if (referenceVideo.currentTime > 0 && referenceVideo.currentTime < reference?.duration) {
+    $('referenceSeconds').value = six(referenceVideo.currentTime);
+  }
+});
+$('applyReference').addEventListener('click', () => {
+  if ($('applyReference').disabled) return;
+  const at = referencePlan.frames[0]/project.fps;
+  const count = referencePlan.frames.length;
+  const cuts = chosenReferenceCuts();
+  run(async () => {
+    await commit({kind:'reference-rhythm', reference_duration:reference.duration, cuts,
+      zoom:$('referenceZoom').checked ? 1.12 : 1}, at);
+    $('referenceStatus').textContent = `Применено склеек: ${count}. Монтаж можно отменить одним действием.`;
+  });
+});
+
 function clipRow(clip, index, offset) {
   const row = document.createElement('li');
   row.dataset.clip = clip.id;
@@ -1250,7 +1414,21 @@ function clipRow(clip, index, offset) {
     run(() => commit({kind:'clip-trim', id:clip.id, in:left, out:right}, offset));
   });
   details.append(form);
-  row.append(title, details);
+  const framing = document.createElement('form');
+  framing.className = 'reference-manual';
+  const zoom = inputField('Приближение, %', six((clip.zoom ?? 1)*100));
+  const zoomInput = zoom.querySelector('input');
+  zoomInput.min = 100;
+  zoomInput.max = 140;
+  const saveFraming = document.createElement('button');
+  saveFraming.textContent = 'Применить';
+  framing.append(zoom, saveFraming);
+  framing.addEventListener('submit', (event) => {
+    event.preventDefault();
+    run(() => commit({kind:'clip-framing', id:clip.id, zoom:zoomInput.valueAsNumber/100},
+      time >= offset && time < offset+duration ? time : offset));
+  });
+  row.append(title, details, framing);
   return row;
 }
 
@@ -1272,6 +1450,7 @@ function syncMedia() {
   }));
   syncTracks();
   syncPrecision();
+  if (reference) refreshReferencePlan();
 }
 
 $('addClip').addEventListener('submit', (event) => {

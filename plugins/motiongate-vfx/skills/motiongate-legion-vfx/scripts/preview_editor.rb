@@ -5,6 +5,7 @@ require 'optparse'
 require 'securerandom'
 require 'webrick'
 require_relative 'preview_project'
+require_relative 'preview_reference'
 
 module MotionGate
   class EditorServlet < WEBrick::HTTPServlet::AbstractServlet
@@ -13,9 +14,10 @@ module MotionGate
               '/editor.js' => ['editor.js', 'text/javascript; charset=utf-8']}.freeze
     CONTENT = 'application/json; charset=utf-8'
 
-    def initialize(server, project, host, token)
+    def initialize(server, project, reference, host, token)
       super(server)
       @project = project
+      @reference = reference
       @host = host
       @token = token
     end
@@ -23,7 +25,7 @@ module MotionGate
     def service(request, response)
       response['Cache-Control'] = 'no-store'
       response['X-Content-Type-Options'] = 'nosniff'
-      response['Content-Security-Policy'] = "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+      response['Content-Security-Policy'] = "default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
       response['Cross-Origin-Resource-Policy'] = 'same-origin'
       return json(response, 403, 'error' => 'Недопустимый адрес') unless request['host'] == @host
 
@@ -91,14 +93,18 @@ module MotionGate
                 received.bytes.zip(@token.bytes).reduce(0) { |diff, (left, right)| diff | (left ^ right) }.zero?
       return json(response, 403, 'error' => 'Недопустимый источник') unless trusted
 
-      if request.path == '/api/media/upload'
+      if %w[/api/media/upload /api/reference/scan].include?(request.path)
         unless request['content-type'] == 'application/octet-stream' &&
                request.content_length.to_i.between?(1, PreviewSequence::MAX_UPLOAD)
           raise InvalidEdit, 'Выберите медиафайл до 250 МБ'
         end
-        info = @project.upload_media(request['x-motiongate-extension'].to_s) do |append|
-          request.body { |chunk| append.call(chunk) }
-        end
+        extension = request['x-motiongate-extension'].to_s
+        read = ->(append) { request.body { |chunk| append.call(chunk) } }
+        info = if request.path == '/api/reference/scan'
+                 @reference.scan(extension, &read)
+               else
+                 @project.upload_media(extension, &read)
+               end
         return json(response, 201, info)
       end
 
@@ -128,6 +134,8 @@ module MotionGate
         raise InvalidEdit, 'Ожидается объект правки' unless edit.is_a?(Hash)
 
         json(response, 200, @project.edit(data.fetch('revision'), edit))
+      when '/api/reference/plan'
+        json(response, 200, @project.reference_plan(data.fetch('revision'), data))
       when '/api/audio-analysis'
         json(response, 200, @project.audio_analysis(data.fetch('revision')))
       when '/api/archive'
@@ -209,7 +217,7 @@ module MotionGate
                                        Logger: WEBrick::Log.new($stderr, WEBrick::Log::WARN),
                                        AccessLog: [], DoNotReverseLookup: true)
       host = "127.0.0.1:#{server.config.fetch(:Port)}"
-      server.mount('/', EditorServlet, project, host, SecureRandom.hex(24))
+      server.mount('/', EditorServlet, project, PreviewReference.new(cache), host, SecureRandom.hex(24))
       %w[INT TERM].each { |signal| Signal.trap(signal) { server.shutdown } }
       address = "http://#{host}"
       puts address

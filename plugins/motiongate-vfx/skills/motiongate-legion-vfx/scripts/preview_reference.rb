@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'open3'
+require 'tmpdir'
+
+module MotionGate
+  class PreviewReference
+    FORMATS = {'mp4' => 'mov', 'mov' => 'mov', 'mkv' => 'matroska', 'webm' => 'matroska'}.freeze
+    MAX_SECONDS = 120
+    MAX_CANDIDATES = 1000
+
+    def initialize(cache)
+      @cache = cache
+      @lock = Mutex.new
+    end
+
+    def scan(extension)
+      demuxer = FORMATS[extension] || raise(InvalidEdit, 'Референс должен быть MP4, MOV, MKV или WebM')
+      @lock.synchronize do
+        Dir.mktmpdir('reference-', @cache) do |directory|
+          path = File.join(directory, "reference.#{extension}")
+          size = 0
+          File.open(path, 'wb', 0o600) do |target|
+            yield lambda { |bytes|
+              size += bytes.bytesize
+              raise InvalidEdit, 'Референс должен занимать до 250 МБ' if size > PreviewSequence::MAX_UPLOAD
+
+              target.write(bytes)
+            }
+          end
+          analyze(path, demuxer)
+        end
+      end
+    end
+
+    private
+
+    def analyze(path, demuxer)
+      input = ['-protocol_whitelist', 'file,pipe', '-f', demuxer]
+      output, _, status = Open3.capture3('ffprobe', '-v', 'error', *input, '-select_streams', 'V:0',
+                                        '-show_entries', 'stream=width,height,duration:format=duration', '-of', 'json', path)
+      raise InvalidEdit, 'Не удалось прочитать референс' unless status.success?
+
+      info = JSON.parse(output)
+      stream = info.fetch('streams', []).first || raise(InvalidEdit, 'В референсе нет видео')
+      duration = Float(stream['duration'], exception: false) || Float(info.dig('format', 'duration'), exception: false)
+      unless duration&.finite? && duration.between?(0.5, MAX_SECONDS)
+        raise InvalidEdit, 'Выберите референс длительностью от 0,5 до 120 секунд'
+      end
+      width, height = stream.values_at('width', 'height')
+      unless [width, height].all? { |value| value.is_a?(Integer) && value.between?(16, 4096) }
+        raise InvalidEdit, 'Поддерживается размер кадра от 16 до 4096 пикселей по каждой стороне'
+      end
+
+      filters = "scale=320:320:force_original_aspect_ratio=decrease,select='gt(scene,0.10)',metadata=print:key=lavfi.scene_score:file=-"
+      detected, _, result = Open3.capture3('ffmpeg', '-v', 'error', '-nostdin', '-threads', '2', *input, '-i', path,
+                                           '-t', duration.to_s, '-map', '0:V:0', '-filter_threads', '2',
+                                           '-vf', filters, '-an', '-f', 'null', '-')
+      raise InvalidEdit, 'Не удалось декодировать видео для поиска склеек' unless result.success?
+
+      candidates = detected.scan(/pts_time:([0-9.e+-]+)\n(?:\[.*?\]\s*)?lavfi\.scene_score=([0-9.]+)/).map do |time, score|
+        at = time.to_f
+        {'at' => at, 'score' => score.to_f} if at.positive? && at < duration
+      end
+      candidates = candidates.compact.max_by(MAX_CANDIDATES) { |cut| cut['score'] }.sort_by { |cut| cut['at'] }
+      {'duration' => duration, 'width' => width, 'height' => height, 'candidates' => candidates}
+    end
+  end
+end

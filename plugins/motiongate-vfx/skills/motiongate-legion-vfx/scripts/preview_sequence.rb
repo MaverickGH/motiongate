@@ -10,7 +10,7 @@ require 'tmpdir'
 module MotionGate
   class PreviewSequence
     TRACKS = %w[voice music sfx].freeze
-    KINDS = %w[clip-add clip-trim clip-move clip-split clip-delete audio-add audio-edit audio-delete audio-track].freeze
+    KINDS = %w[clip-add clip-trim clip-move clip-split clip-delete clip-framing reference-rhythm audio-add audio-edit audio-delete audio-track].freeze
     MAX_UPLOAD = 250 * 1024 * 1024
     MEDIA_NAME = /\A[0-9a-f]{32}\.(?:mp4|mov|mkv|webm|wav|mp3|m4a|aac|ogg|flac)\z/
 
@@ -113,13 +113,18 @@ module MotionGate
         at = edit_frame(data, 'at', clip.fetch('frames'))
         raise InvalidEdit, 'Поставьте курсор внутри клипа' unless clip['in'] < at && at < clip['out']
 
-        copy = clip.merge('in' => at, 'id' => SecureRandom.hex(8))
-        clip['out'] = at
-        clips.insert(clips.index(clip)+1, copy)
-        tracks.each_value do |track|
-          attached = track['items'].select { |item| item['clip'] == clip['id'] }
-          track['items'].concat(attached.map { |item| item.merge('clip' => copy['id'], 'id' => SecureRandom.hex(8)) })
+        split_clip(clips, tracks, clip, at)
+      when 'clip-framing'
+        clip = find(clips, data.fetch('id'))
+        zoom = numeric(data.fetch('zoom'), 1, 1.4)
+        if zoom == 1
+          clip.delete('zoom')
+        else
+          clip['zoom'] = zoom
         end
+      when 'reference-rhythm'
+        plan = reference_plan(state, data)
+        apply_reference(clips, tracks, state, plan, data.fetch('zoom', 1))
       when 'clip-delete'
         raise InvalidEdit, 'В монтаже должен остаться хотя бы один клип' if clips.length == 1
 
@@ -130,6 +135,43 @@ module MotionGate
       end
       state['captions'] = project_captions(state)
       [0, seconds([old_count, frame_count(state)].max)]
+    end
+
+    def reference_plan(state, data)
+      duration = numeric(data.fetch('reference_duration'), 0.5, 120)
+      cuts = data.fetch('cuts')
+      unless cuts.is_a?(Array) && cuts.length.between?(1, 60) &&
+             cuts.all? { |at| at.is_a?(Numeric) && at.finite? && at.positive? && at < duration }
+        raise InvalidEdit, 'Выберите от одной до 60 склеек внутри референса'
+      end
+
+      total = frame_count(state)
+      clips = state['sequence'] ? ranges(state) : [[seed(state)['clips'].first, 0]]
+      joins = clips.map(&:last) << total
+      minimum = [(@fps * 0.25).ceil, 1].max
+      limit = (@fps * 0.45).floor
+      cues = state.fetch('captions')
+      selected = []
+      rows = cuts.uniq.sort.map do |at|
+        requested = (at * total / duration).round
+        close_join = joins.min_by { |point| (point-requested).abs }
+        if (close_join-requested).abs <= [minimum-1, limit].max
+          next {'at' => at, 'requested' => requested, 'frame' => close_join, 'status' => 'existing'}
+        end
+
+        range = [[requested-limit, minimum].max, [requested+limit, total-minimum].min]
+        candidate = (range[0]..range[1]).sort_by { |point| [(point-requested).abs, point] }.find do |point|
+          (joins + selected).none? { |used| (used-point).abs < minimum } &&
+            cut_outside_captions?(cues, seconds(point))
+        end
+        if candidate
+          selected << candidate
+          {'at' => at, 'requested' => requested, 'frame' => candidate, 'status' => candidate == requested ? 'cut' : 'adjusted'}
+        else
+          {'at' => at, 'requested' => requested, 'status' => 'skipped'}
+        end
+      end
+      {'frames' => selected.sort, 'rows' => rows, 'fps' => @fps}
     end
 
     def keep_caption_edits(state, interval)
@@ -204,6 +246,39 @@ module MotionGate
     end
 
     private
+
+    def cut_outside_captions?(cues, at)
+      cues.none? { |cue| cue['start'] < at-1e-7 && at+1e-7 < cue['end'] }
+    end
+
+    def split_clip(clips, tracks, clip, at)
+      copy = clip.merge('in' => at, 'id' => SecureRandom.hex(8))
+      clip['out'] = at
+      clips.insert(clips.index(clip)+1, copy)
+      tracks.each_value do |track|
+        attached = track['items'].select { |item| item['clip'] == clip['id'] }
+        track['items'].concat(attached.map { |item| item.merge('clip' => copy['id'], 'id' => SecureRandom.hex(8)) })
+      end
+    end
+
+    def apply_reference(clips, tracks, state, plan, zoom)
+      cuts = plan.fetch('frames')
+      raise InvalidEdit, 'В плане нет новых склеек' if cuts.empty?
+
+      zoom = numeric(zoom, 1, 1.4)
+      cuts.each do |cut|
+        clip, offset = ranges(state).find do |item, position|
+          position < cut && cut < position+item['out']-item['in']
+        end
+        split_clip(clips, tracks, clip, clip['in']+cut-offset)
+      end
+      return if zoom == 1
+
+      ranges(state).each do |clip, offset|
+        section = cuts.bsearch_index { |cut| cut > offset } || cuts.length
+        clip['zoom'] ||= zoom if section.odd?
+      end
+    end
 
     def seed(state)
       {'clips' => [{'id' => 'source', 'label' => File.basename(@source), 'frames' => @frames,
@@ -336,7 +411,7 @@ module MotionGate
         cue.is_a?(Hash) && cue['words'].is_a?(Array) && !cue['words'].empty? &&
           cue['words'].all? { |word| word.is_a?(Hash) && word['text'].is_a?(String) && !word['text'].strip.empty? &&
             [word['start'],word['end']].all? { |time| time.is_a?(Numeric) && time.finite? } &&
-            word['start'] >= 0 && word['end'] > word['start'] && word['end'] <= duration+0.05 } &&
+            word['start'] >= 0 && word['end'] >= word['start'] && word['end'] <= duration+0.05 } &&
           [cue['start'],cue['end']].all? { |time| time.is_a?(Numeric) && time.finite? } &&
           cue['start'] >= 0 && cue['end'] > cue['start'] && cue['end'] <= duration+0.05
       }
@@ -356,7 +431,8 @@ module MotionGate
         words = cue.fetch('words').map do |word|
           start_word = [word['start'], start].max
           end_word = [word['end'], ending].min
-          next unless end_word > start_word
+          point_word = word['start'] == word['end'] && start <= word['start'] && word['start'] < ending
+          next unless end_word > start_word || point_word
 
           word.merge('start' => (start_word+offset).round(6), 'end' => (end_word+offset).round(6))
         end.compact
@@ -394,10 +470,16 @@ module MotionGate
         left = seconds(clip['in'])
         count = clip['out']-clip['in']
         n = add.call(clip_path(clip), left)
-        filters << "[#{n}:V:0]#{timing},trim=end_frame=#{count},setpts=N/#{@fps}/TB,#{size},format=yuv420p[v#{index}]"
+        framing = size
+        if (zoom = clip['zoom'])
+          zoom = numeric(zoom, 1, 1.4)
+          cropped_w, cropped_h = [width, height].map { |dimension| (dimension / zoom / 2).floor * 2 }
+          framing += ",crop=#{cropped_w}:#{cropped_h},scale=#{width}:#{height},setsar=1"
+        end
+        filters << "[#{n}:V:0]#{timing},trim=end_frame=#{count},setpts=N/#{@fps}/TB,#{framing},format=yuv420p[v#{index}]"
         if (mask = mask_path(clip))
           m = add.call(mask, left)
-          filters << "[#{m}:V:0]#{timing},trim=end_frame=#{count},setpts=N/#{@fps}/TB,#{size},format=gray[m#{index}]"
+          filters << "[#{m}:V:0]#{timing},trim=end_frame=#{count},setpts=N/#{@fps}/TB,#{framing},format=gray[m#{index}]"
         else
           filters << "color=black:s=#{width}x#{height}:r=#{@fps},trim=end_frame=#{count},format=gray[m#{index}]"
         end

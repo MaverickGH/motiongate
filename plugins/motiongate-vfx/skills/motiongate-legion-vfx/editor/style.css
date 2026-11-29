@@ -337,3 +337,13 @@ button.vfx-key[aria-pressed=true]::before, button.vfx-key:hover::before { backgr
 button.vfx-key:active { cursor: grabbing; }
 button.vfx-key:disabled { cursor: default; }
 .key-editor label:has(#keyEase) { grid-column: span 2; }
+
+.reference-pane video { margin-top: 8px; max-height: 150px; background: #121318; }
+.reference-pane input[type=range] { display: block; width: 100%; }
+.reference-manual { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 6px; }
+.reference-cuts { margin: 8px 0; padding: 0; list-style: none; }
+.reference-cuts li { display: grid; grid-template-columns: 20px 1fr 1fr; align-items: center; gap: 4px; margin: 3px 0; font-size: 11px; }
+.reference-cuts input { accent-color: var(--coral); }
+.reference-cuts button { width: 100%; min-height: 24px; padding: 1px 4px; font: 11px ui-monospace, monospace; }
+.reference-mark { position: absolute; bottom: 0; width: 5px; height: 5px; background: #aee0eb; pointer-events: none; }
+.reference-columns { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 0 24px; gap: 4px; color: var(--muted); font-size: 11px; }
