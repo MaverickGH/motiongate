@@ -272,6 +272,14 @@ function phoneRow(screen, index) {
     });
     row.append(button);
   }
+  const replacement = document.createElement('label');
+  replacement.className = 'phone-replacement';
+  replacement.textContent = 'Заменить снимок экрана';
+  const image = document.createElement('input');
+  image.type = 'file';
+  image.accept = 'image/png,image/jpeg,image/webp';
+  replacement.append(image);
+  row.append(replacement);
   return row;
 }
 
@@ -328,7 +336,15 @@ $('showcaseForm').addEventListener('submit', (event) => {
   };
   const start = edit.start ?? effect.start;
   const target = start <= time && time < effect.end ? time : start + .45;
-  run(() => commit(edit, target));
+  run(async () => {
+    if (phones) {
+      for (const [slot,row] of phoneRows().entries()) {
+        const replacement = row.querySelector('input[type=file]').files[0];
+        if (replacement) edit.screens[slot].image = (await uploadScreen(replacement)).image;
+      }
+    }
+    await commit(edit, target);
+  });
 });
 
 const graphicIcons = {
@@ -1220,16 +1236,20 @@ let reference;
 let referencePlan;
 let referenceAttempt = 0;
 const referenceVideo = $('referenceVideo');
+const referenceKinds = {'dip-dark':'Через чёрный', 'dip-light':'Через белый',
+  zoom:'Зум', phone:'Вертикальная карточка', panel:'Графическая плашка'};
 
 function referenceControls() {
   $('scanReference').disabled = busy || !project;
   $('applyReference').disabled = busy || beforeMode || referencePlan?.revision !== project?.revision ||
-    !referencePlan?.frames.length;
+    !(referencePlan?.frames.length || referencePlan?.effects.length);
 }
 
 function detectedCuts() {
   const threshold = .75-Number($('referenceSensitivity').value);
-  const strongest = reference.candidates.filter(({score}) => score >= threshold).sort((a,b) => b.score-a.score);
+  const dips = reference.events.filter(({kind}) => kind.startsWith('dip-'));
+  const strongest = reference.candidates.filter(({at,score}) => score >= threshold &&
+    !dips.some((dip) => dip.start <= at && at <= dip.end)).sort((a,b) => b.score-a.score);
   const chosen = reference.manual.map(at => ({at}));
   for (const cut of strongest) {
     if (chosen.length >= 60) break;
@@ -1242,15 +1262,61 @@ function chosenReferenceCuts() {
   return detectedCuts().filter(({at}) => !reference.excluded.has(at)).map(({at}) => at);
 }
 
+function chosenReferenceEvents() {
+  return reference.events.filter((_event, index) => !reference.excludedEvents.has(index));
+}
+
+function viewReferenceAt(at) {
+  if (!referenceVideo.readyState) return;
+  referenceVideo.pause();
+  referenceVideo.currentTime = at;
+}
+
+function renderReferenceEvents() {
+  const heading = $('referenceEventsHeading');
+  heading.hidden = !reference.events.length;
+  $('referenceScreensLabel').hidden = !reference.events.some(({kind}) => kind === 'phone');
+  const planned = referencePlan?.effects ?? [];
+  const focused = document.activeElement?.dataset.referenceEvent;
+  $('referenceEvents').replaceChildren(...reference.events.map((item,index) => {
+    const row = document.createElement('li');
+    const toggle = document.createElement('input');
+    toggle.type = 'checkbox';
+    toggle.dataset.referenceEvent = index;
+    toggle.checked = !reference.excludedEvents.has(index);
+    toggle.setAttribute('aria-label', `Перенести: ${referenceKinds[item.kind]} ${clock(item.start)}`);
+    toggle.addEventListener('change', () => {
+      if (toggle.checked) reference.excludedEvents.delete(index);
+      else reference.excludedEvents.add(index);
+      refreshReferencePlan();
+    });
+    const source = mediaButton(`${referenceKinds[item.kind]} · ${clock(item.start)}`, () => viewReferenceAt(item.start));
+    source.title = item.kind === 'zoom' ? `Масштаб по движению: ${Math.round(item.scale*100)}%` : 'Визуальный кандидат. Проверьте по видео.';
+    const match = planned.find(event => event.kind === item.kind && event.source_start === item.start);
+    const target = match ? mediaButton(clock(match.start), () => frameClick(frameAt(match.start))) : document.createElement('span');
+    row.append(toggle,source,target);
+    return row;
+  }));
+  if (focused) $('referenceEvents').querySelector(`[data-reference-event="${focused}"]`)?.focus({preventScroll:true});
+}
+
 function drawReferenceMarks() {
   const ruler = $('montageRuler');
-  for (const marker of ruler.querySelectorAll('.reference-mark')) marker.remove();
+  for (const marker of ruler.querySelectorAll('.reference-mark, .reference-interval')) marker.remove();
   if ($('scope-reference').hidden || !referencePlan || !project) return;
   for (const frame of referencePlan.frames) {
     const marker = document.createElement('span');
     marker.className = 'reference-mark';
     marker.style.left = framePercent(frame);
     ruler.append(marker);
+  }
+  for (const effect of referencePlan.effects) {
+    const interval = document.createElement('span');
+    interval.className = 'reference-interval';
+    interval.dataset.kind = effect.kind;
+    interval.style.left = framePercent(frameAt(effect.start));
+    interval.style.width = framePercent(frameAt(effect.end)-frameAt(effect.start));
+    ruler.append(interval);
   }
 }
 
@@ -1269,12 +1335,7 @@ function renderReferenceCuts() {
       else reference.excluded.add(at);
       refreshReferencePlan();
     });
-    const view = mediaButton(clock(at), () => {
-      if (referenceVideo.readyState) {
-        referenceVideo.pause();
-        referenceVideo.currentTime = at;
-      }
-    });
+    const view = mediaButton(clock(at), () => viewReferenceAt(at));
     view.title = score === undefined ? 'Ручная отметка' : `Скачок изображения · ${Math.round(score*100)}%`;
     const match = planned.get(at);
     const status = document.createElement('span');
@@ -1298,22 +1359,25 @@ async function refreshReferencePlan() {
   referenceControls();
   if (!reference) return;
   const cuts = chosenReferenceCuts();
+  const events = chosenReferenceEvents();
   const revision = project.revision;
   const summary = $('referenceSummary');
   renderReferenceCuts();
-  if (!cuts.length) {
-    summary.textContent = 'Склейки не выбраны. Измените чувствительность или добавьте отметку.';
+  renderReferenceEvents();
+  if (!cuts.length && !events.length) {
+    summary.textContent = 'Выберите приём или добавьте склейку.';
     return;
   }
-  summary.textContent = 'Распределяю склейки по монтажу…';
+  summary.textContent = 'Распределяю склейки и приёмы по монтажу…';
   try {
-    const plan = await api('/api/reference/plan', {revision, reference_duration:reference.duration, cuts});
+    const plan = await api('/api/reference/plan', {revision, reference_duration:reference.duration, cuts, events});
     if (attempt !== referenceAttempt || plan.revision !== project.revision) return;
     referencePlan = plan;
     const adjusted = plan.rows.filter(row=>row.status === 'adjusted').length;
     const skipped = plan.rows.filter(row=>row.status === 'skipped').length;
-    summary.textContent = `Новых склеек: ${plan.frames.length} · сдвинуто: ${adjusted} · пропущено: ${skipped}`;
+    summary.textContent = `Новых склеек: ${plan.frames.length} · приёмов: ${plan.effects.length} · сдвинуто: ${adjusted} · пропущено: ${skipped}`;
     renderReferenceCuts();
+    renderReferenceEvents();
   } catch (error) {
     if (attempt === referenceAttempt) summary.textContent = error.message;
   } finally {
@@ -1326,17 +1390,19 @@ $('referenceUpload').addEventListener('submit', (event) => {
   const file = $('referenceFile').files[0];
   run(async () => {
     const label = $('referenceStatus');
-    label.textContent = 'Ищу склейки…';
+    label.textContent = 'Разбираю склейки, движение и графику…';
     try {
       const analyzed = await uploadMedia(file, '/api/reference/scan');
       if (referenceVideo.src.startsWith('blob:')) URL.revokeObjectURL(referenceVideo.src);
       $('referencePreviewError').hidden = true;
       referenceVideo.hidden = false;
       referenceVideo.src = URL.createObjectURL(file);
-      reference = {...analyzed, manual:[], excluded:new Set()};
+      reference = {...analyzed, manual:[], excluded:new Set(), excludedEvents:new Set()};
+      $('referenceScreens').value = '';
       $('referenceResult').hidden = false;
       $('referenceSeconds').max = Math.max(.01, Math.floor((reference.duration-.001)*100)/100);
-      label.textContent = `${clock(reference.duration)} · ${reference.width} × ${reference.height}`;
+      label.textContent = `${clock(reference.duration)} · ${reference.width} × ${reference.height}` +
+        (reference.vision ? '' : ' · Для зума и графики нужен OpenCV.');
       await refreshReferencePlan();
     } catch (error) {
       label.textContent = error.message;
@@ -1367,13 +1433,19 @@ referenceVideo.addEventListener('seeked', () => {
 });
 $('applyReference').addEventListener('click', () => {
   if ($('applyReference').disabled) return;
-  const at = referencePlan.frames[0]/project.fps;
-  const count = referencePlan.frames.length;
-  const cuts = chosenReferenceCuts();
+  const {frames,effects} = referencePlan;
+  const at = Math.min(frames[0] === undefined ? Infinity : frames[0]/project.fps, effects[0]?.start ?? Infinity);
+  const cuts = chosenReferenceCuts(), events = chosenReferenceEvents();
   run(async () => {
-    await commit({kind:'reference-rhythm', reference_duration:reference.duration, cuts,
+    const files = effects.some(({kind}) => kind === 'phone') ? [...$('referenceScreens').files] : [];
+    if (files.length > 3) throw new Error('Для телефонов выберите до трёх скриншотов.');
+    const screens = [];
+    for (const file of files) {
+      screens.push(await uploadScreen(file));
+    }
+    await commit({kind:'reference-rhythm', reference_duration:reference.duration, cuts, events, screens,
       zoom:$('referenceZoom').checked ? 1.12 : 1}, at);
-    $('referenceStatus').textContent = `Применено склеек: ${count}. Монтаж можно отменить одним действием.`;
+    $('referenceStatus').textContent = `Добавлено склеек: ${frames.length}, приёмов: ${effects.length}. Можно отменить одним действием.`;
   });
 });
 
@@ -1538,7 +1610,7 @@ const keyNames = ['x','y','scale','angle','opacity'];
 const keyInputs = ['keyX','keyY','keyScale','keyAngle','keyOpacity'];
 
 function canAnimate(effect) {
-  return Boolean(effect && (['panel','diagram','cta'].includes(effect.type) || effect.variant === 'phone-showcase'));
+  return Boolean(effect && (['panel','diagram','cta'].includes(effect.type) || ['phone-showcase','source-zoom'].includes(effect.variant)));
 }
 
 function effectAnchor(effect) {
@@ -1735,6 +1807,7 @@ function syncKeys() {
   }
   const active = activeKeyEffect();
   $('keyForm').hidden = !active;
+  for (const id of ['keyAngle','keyOpacity']) $(id).closest('label').hidden = effect.variant === 'source-zoom';
   if (!active) {
     keyAnchor(null);
     return;
@@ -1805,6 +1878,12 @@ $('armPhones').addEventListener('click', () => {
   arm('phones', files);
 });
 
+async function uploadScreen(file) {
+  const image = await imageBytes(file);
+  const stored = await api('/api/vfx/image', {revision:project.revision, filename:file.name, image});
+  return {image:stored.image,label:file.name.replace(/\.[^.]+$/, '').slice(0,44) || 'Экран'};
+}
+
 async function insertVfx(request, position) {
   const minimum = request.preset === 'phones' ? .96*(request.files.length-1)+1.46 : .85;
   const start = six(time);
@@ -1814,9 +1893,7 @@ async function insertVfx(request, position) {
   const screens = [];
   for (const file of request.files) {
     message('Загружаю скриншот…');
-    const image = await imageBytes(file);
-    const stored = await api('/api/vfx/image', {revision:project.revision, filename:file.name, image});
-    screens.push({image:stored.image, label:file.name.replace(/\.[^.]+$/, '').slice(0,44) || 'Экран'});
+    screens.push(await uploadScreen(file));
   }
   const previous = selectedEffect;
   selectedEffect = project.timeline.effects.length;
@@ -1830,6 +1907,8 @@ async function insertVfx(request, position) {
 }
 
 function effectLabel(effect) {
+  if (effect.variant === 'source-zoom') return 'Зум';
+  if (effect.type === 'transition') return referenceKinds[effect.variant] ?? 'Графический вайп';
   return effect.title || effect.url || effect.nodes?.[0]?.label || effect.type;
 }
 
@@ -1843,7 +1922,9 @@ function effectFields() {
   $('effectEnd').value = effect.end;
   $('effectOrder').value = effect.z_index ?? 0;
   $('effectPlane').value = effect.plane ?? (effect.type === 'spotlight' ? 'behind' : 'front');
-  $('effectPlane').disabled = ['orbit', 'spotlight'].includes(effect.type);
+  $('effectPlane').disabled = ['orbit', 'spotlight'].includes(effect.type) || ['source-zoom','dip-dark','dip-light'].includes(effect.variant);
+  $('effectTransitionLabel').hidden = effect.type !== 'transition';
+  $('effectTransition').value = ['dip-dark','dip-light'].includes(effect.variant) ? effect.variant : 'wipe';
   for (const button of $('timelineTracks').querySelectorAll('[data-effect]')) {
     button.setAttribute('aria-pressed', String(Number(button.dataset.effect) === selectedEffect));
   }
@@ -1947,8 +2028,9 @@ function effectEdit(event) {
   if (beforeMode || selectedEffect === null) return;
   const start = $('effectStart').valueAsNumber;
   const end = $('effectEnd').valueAsNumber;
+  const transition = $('effectTransitionLabel').hidden ? {} : {transition_variant:$('effectTransition').value};
   run(() => commit({kind:'effect-timing', index:selectedEffect, start, end,
-    plane:$('effectPlane').value, z_index:$('effectOrder').valueAsNumber}, start));
+    plane:$('effectPlane').value, z_index:$('effectOrder').valueAsNumber, ...transition}, start));
 }
 
 $('effectForm').addEventListener('submit', effectEdit);

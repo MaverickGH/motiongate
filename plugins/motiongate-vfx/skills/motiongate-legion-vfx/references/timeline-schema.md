@@ -19,7 +19,7 @@ Times are absolute source seconds. Coordinates are design pixels at 1080×1920; 
 | cta | title,subtitle,url. |
 | kinetic | title,word_times(absolute),y,size. Fallback .28 sec/word is an approximate graphic reveal. |
 | callout | title,subtitle,anchor[x,y],label_position[x,y],optional track[{time,x,y}]. Supplied paths only. |
-| transition | title,plane. A graphic wipe, no automatic footage matching. |
+| transition | Graphic wipe with title and plane, or `dip-dark` and `dip-light` variants for full-frame dips. |
 | terminal | title,code(1–4 lines),code_size(default40),line_times,characters_per_second,source_label. Long code requires explicit wrapping. |
 | metrics | title,eyebrow,items(1–3): value,display(optional),unit,label; mode `dial` optional; source_label. Values remain factual; the dial reveals a declared value, not a live countdown. |
 | comparison | Same items with identical units; proportional bars use numeric value, not display text. Use nonnegative magnitudes. |
@@ -65,3 +65,5 @@ Use the [showcase variants](showcase.md) for staggered phones (`browser/phone-sh
 ### Effect transform keys
 
 An effect can carry `transform_anchor:[x,y]` in design pixels and `transform_keys` with absolute `at`, `x`, `y`, `scale`, `angle` and `opacity`. Position locates the anchor. Scale is uniform, 1 is the original size. Angles are clockwise degrees and may span multiple turns. Opacity ranges from 0 to 1. Keys are sorted and inside the effect interval. Each key can set an outgoing segment curve with `ease` (`linear`, `ease-in`, `ease-out` or `ease-in-out`) and optionally `ease_strength` (0–1, default 1). Linear is the default for existing timelines. The same progress applies to all five fields. The renderer holds endpoints outside the keyed range. Each graphics plane is transformed before compositing with the person matte. CAPS and audio retain their original timeline timing.
+
+The `source-zoom` variant of `focus` uses keyed `x`, `y` and `scale` to crop footage and its matte together around the selected center. CAPS and layer graphics are composited afterward.

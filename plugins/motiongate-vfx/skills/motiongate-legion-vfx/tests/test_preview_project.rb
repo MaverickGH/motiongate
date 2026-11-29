@@ -167,6 +167,25 @@ class PreviewProjectTest < Minitest::Test
     assert_empty sequence.reference_plan(state, edit)['frames']
   end
 
+  def test_reference_effects_can_apply_without_splitting_and_do_not_duplicate
+    state = {'captions' => [], 'timeline' => {'effects' => []}}
+    sequence = MotionGate::PreviewSequence.new(source: 'video.mp4', mask: 'mask.mkv',
+                                                frames: 600, fps: 30, cache: Dir.tmpdir, project_file: 'demo.json')
+    edit = {'kind' => 'reference-rhythm', 'reference_duration' => 10, 'cuts' => [], 'events' => [
+      {'kind' => 'zoom', 'start' => 1, 'ramp_end' => 2, 'end' => 3, 'scale' => 1.23},
+      {'kind' => 'dip-dark', 'start' => 4, 'end' => 5},
+      {'kind' => 'phone', 'start' => 6, 'end' => 9, 'box' => [0.5, 0.2, 0.8, 0.6]}
+    ]}
+    assert_equal [0, 20], sequence.edit(state, edit)
+    refute state.key?('sequence')
+    zoom, dip, panel = state['timeline']['effects']
+    assert_equal [[2,1],[4,1.23]], zoom['transform_keys'].map { |key| key.values_at('at','scale') }
+    assert_equal ['transition','dip-dark',8,10], dip.values_at('type','variant','start','end')
+    assert_equal ['panel','editorial'], panel.values_at('type','variant')
+    assert_empty sequence.reference_plan(state, edit)['effects']
+    assert_raises(MotionGate::InvalidEdit) { sequence.edit(state, edit) }
+  end
+
   def test_clip_trim_split_and_move_keep_source_caption_times
     example = File.expand_path('../../../examples/edit-comparison', __dir__)
     Dir.mktmpdir do |dir|

@@ -6,6 +6,7 @@ require 'json'
 require 'open3'
 require 'securerandom'
 require 'tmpdir'
+require_relative 'reference_effects'
 
 module MotionGate
   class PreviewSequence
@@ -71,6 +72,14 @@ module MotionGate
     end
 
     def edit(state, data)
+      if data['kind'] == 'reference-rhythm'
+        plan = reference_plan(state, data)
+        if plan['frames'].empty?
+          apply_reference_effects(state, plan, data)
+          return [0, seconds(frame_count(state))]
+        end
+      end
+
       state['sequence'] ||= seed(state)
       clips = state['sequence']['clips']
       tracks = state['sequence']['tracks']
@@ -123,8 +132,8 @@ module MotionGate
           clip['zoom'] = zoom
         end
       when 'reference-rhythm'
-        plan = reference_plan(state, data)
         apply_reference(clips, tracks, state, plan, data.fetch('zoom', 1))
+        apply_reference_effects(state, plan, data) unless plan['effects'].empty?
       when 'clip-delete'
         raise InvalidEdit, 'В монтаже должен остаться хотя бы один клип' if clips.length == 1
 
@@ -140,9 +149,9 @@ module MotionGate
     def reference_plan(state, data)
       duration = numeric(data.fetch('reference_duration'), 0.5, 120)
       cuts = data.fetch('cuts')
-      unless cuts.is_a?(Array) && cuts.length.between?(1, 60) &&
+      unless cuts.is_a?(Array) && cuts.length <= 60 &&
              cuts.all? { |at| at.is_a?(Numeric) && at.finite? && at.positive? && at < duration }
-        raise InvalidEdit, 'Выберите от одной до 60 склеек внутри референса'
+        raise InvalidEdit, 'Выберите до 60 склеек внутри референса'
       end
 
       total = frame_count(state)
@@ -153,7 +162,7 @@ module MotionGate
       cues = state.fetch('captions')
       selected = []
       rows = cuts.uniq.sort.map do |at|
-        requested = (at * total / duration).round
+        requested = (at.fdiv(duration) * total).round
         close_join = joins.min_by { |point| (point-requested).abs }
         if (close_join-requested).abs <= [minimum-1, limit].max
           next {'at' => at, 'requested' => requested, 'frame' => close_join, 'status' => 'existing'}
@@ -171,7 +180,8 @@ module MotionGate
           {'at' => at, 'requested' => requested, 'status' => 'skipped'}
         end
       end
-      {'frames' => selected.sort, 'rows' => rows, 'fps' => @fps}
+      analysis = ReferenceEffects.new(seconds(total), @fps, duration, state.fetch('timeline').fetch('effects', []))
+      {'frames' => selected.sort, 'rows' => rows, 'fps' => @fps, 'effects' => analysis.plan(data.fetch('events', []))}
     end
 
     def keep_caption_edits(state, interval)
@@ -259,6 +269,18 @@ module MotionGate
         attached = track['items'].select { |item| item['clip'] == clip['id'] }
         track['items'].concat(attached.map { |item| item.merge('clip' => copy['id'], 'id' => SecureRandom.hex(8)) })
       end
+    end
+
+    def apply_reference_effects(state, plan, data)
+      effects = plan.fetch('effects')
+      raise InvalidEdit, 'В плане нет новых склеек или приёмов' if effects.empty?
+
+      screens = data.fetch('screens', [])
+      raise InvalidEdit, 'Допустимо до трёх скриншотов' unless screens.is_a?(Array) && screens.length <= 3
+
+      renderer = ReferenceEffects.new(seconds(frame_count(state)), @fps, data.fetch('reference_duration'),
+                                      state.fetch('timeline').fetch('effects'))
+      renderer.apply(effects, screens)
     end
 
     def apply_reference(clips, tracks, state, plan, zoom)

@@ -116,6 +116,10 @@ class Motion(Primitives):
      a,c=next((a,c) for a,c in zip(track,track[1:]) if a['time']<=t<c['time']);q=(t-a['time'])/(c['time']-a['time']);ax=a['x']+(c['x']-a['x'])*q;ay=a['y']+(c['y']-a['y'])*q
    lx,ly=e.get('label_position',[620,300]);l=self.empty();d=ImageDraw.Draw(l);r=18+4*math.sin(u*3);d.ellipse(self.xy((ax-r,ay-r,ax+r,ay+r)),outline=CORAL,width=max(1,round(3*self.s)));q=ease(u/.5);self.line(l,[(ax,ay),(ax+(lx-ax)*q,ay+(ly+80-ay)*q)],CORAL,3)
    card=self.label_card(frame,[lx,ly,lx+410,ly+150],e.get('title',''),e.get('subtitle',''),False);l=Image.alpha_composite(l,card);b,f=self.route(b,f,l,e.get('plane','behind'))
+  elif typ=='transition' and e.get('variant') in ('dip-dark','dip-light'):
+   q=math.sin(math.pi*clamp(u/dur))**1.15
+   color=0 if e['variant']=='dip-dark' else 255
+   return b,Image.new('RGBA',(self.w,self.h),(color,color,color,round(255*q)))
   elif typ=='transition':
    q=clamp(u/dur);cx=-400+1900*q;band=170*math.sin(math.pi*q);l=self.empty();ImageDraw.Draw(l).polygon([((cx-band)*self.s,0),((cx+band)*self.s,0),((cx+band-350)*self.s,self.h),((cx-band-350)*self.s,self.h)],fill=CORAL)
    if .2<q<.8:self.text(l,(540,280),e.get('title',''),110,CREAM,'mt',1000)

@@ -10,8 +10,9 @@ module MotionGate
     MAX_SECONDS = 120
     MAX_CANDIDATES = 1000
 
-    def initialize(cache)
+    def initialize(cache, python)
       @cache = cache
+      @python = python
       @lock = Mutex.new
     end
 
@@ -64,7 +65,11 @@ module MotionGate
         {'at' => at, 'score' => score.to_f} if at.positive? && at < duration
       end
       candidates = candidates.compact.max_by(MAX_CANDIDATES) { |cut| cut['score'] }.sort_by { |cut| cut['at'] }
-      {'duration' => duration, 'width' => width, 'height' => height, 'candidates' => candidates}
+      analyzed, diagnostic, status = Open3.capture3(@python, File.join(__dir__, 'reference_vision.py'),
+                                                      path, demuxer, width.to_s, height.to_s, duration.to_s)
+      raise RenderFailure, "Не удалось разобрать движение: #{diagnostic}" unless status.success?
+
+      JSON.parse(analyzed).merge('duration' => duration, 'width' => width, 'height' => height, 'candidates' => candidates)
     end
   end
 end

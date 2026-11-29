@@ -347,3 +347,11 @@ button.vfx-key:disabled { cursor: default; }
 .reference-cuts button { width: 100%; min-height: 24px; padding: 1px 4px; font: 11px ui-monospace, monospace; }
 .reference-mark { position: absolute; bottom: 0; width: 5px; height: 5px; background: #aee0eb; pointer-events: none; }
 .reference-columns { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 0 24px; gap: 4px; color: var(--muted); font-size: 11px; }
+
+.reference-pane h3 { margin: 12px 0 5px; font-size: 12px; }
+.reference-events li { grid-template-columns: 16px minmax(0,1fr) 56px; }
+.reference-events li > button:nth-child(2) { font-family: inherit; text-align: left; }
+.reference-interval { position: absolute; top: 0; height: 3px; background: #f3aa90; pointer-events: none; }
+.reference-interval[data-kind=zoom] { background: #aee0eb; }
+.reference-interval[data-kind=phone], .reference-interval[data-kind=panel] { background: #e5a1d6; }
+.phone-order .phone-replacement { grid-column: 1 / -1; }

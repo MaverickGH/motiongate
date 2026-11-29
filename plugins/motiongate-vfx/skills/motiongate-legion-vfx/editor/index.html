@@ -61,7 +61,7 @@
 </section></div>
 <div id="scope-reference" class="workspace-pane" role="tabpanel" aria-labelledby="tab-reference" hidden>
   <section class="reference-pane">
-    <h2>Ритм по референсу</h2>
+    <h2>Монтаж по референсу</h2>
     <form id="referenceUpload">
       <label>Видео до 120 секунд <input id="referenceFile" type="file" accept=".mp4,.mov,.mkv,.webm" required></label>
       <button id="scanReference" class="apply">Разобрать ролик</button>
@@ -80,6 +80,11 @@
       <button id="applyReference" class="apply" type="button" disabled>Применить к монтажу</button>
       <div class="reference-columns"><span>Референс</span><span>Монтаж</span></div>
       <ol id="referenceCuts" class="reference-cuts"></ol>
+      <h3 id="referenceEventsHeading">Переходы, зумы и VFX</h3>
+      <ol id="referenceEvents" class="reference-cuts reference-events"></ol>
+      <label id="referenceScreensLabel" hidden>Свои экраны для телефонов (до 3)
+        <input id="referenceScreens" type="file" accept="image/png,image/jpeg,image/webp" multiple>
+      </label>
     </div>
   </section>
 </div>
@@ -202,6 +207,9 @@
             <label>Начало, с <input id="effectStart" type="number" min="0" step="any" required></label>
             <label>Конец, с <input id="effectEnd" type="number" min="0" step="any" required></label>
             <label>Порядок <input id="effectOrder" type="number" min="-999" max="999" step="1" required></label>
+            <label id="effectTransitionLabel" hidden>Вид перехода
+              <select id="effectTransition"><option value="dip-dark">Через чёрный</option><option value="dip-light">Через белый</option><option value="wipe">Графический вайп</option></select>
+            </label>
             <label>Плоскость
               <select id="effectPlane"><option value="front">Перед ведущим</option><option value="behind">За ведущим</option></select>
             </label>

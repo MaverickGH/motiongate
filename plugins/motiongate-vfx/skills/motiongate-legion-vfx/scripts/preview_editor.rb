@@ -217,7 +217,7 @@ module MotionGate
                                        Logger: WEBrick::Log.new($stderr, WEBrick::Log::WARN),
                                        AccessLog: [], DoNotReverseLookup: true)
       host = "127.0.0.1:#{server.config.fetch(:Port)}"
-      server.mount('/', EditorServlet, project, PreviewReference.new(cache), host, SecureRandom.hex(24))
+      server.mount('/', EditorServlet, project, PreviewReference.new(cache, options.fetch(:python)), host, SecureRandom.hex(24))
       %w[INT TERM].each { |signal| Signal.trap(signal) { server.shutdown } }
       address = "http://#{host}"
       puts address

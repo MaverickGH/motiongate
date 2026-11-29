@@ -17,6 +17,7 @@ module MotionGate
     }.freeze
     EASINGS = %w[linear ease-in ease-out ease-in-out].freeze
     KEY_EPSILON = 1e-6
+    SCREEN_ASSET = %r{\Aeditor-assets/[0-9a-f]{32}\.webp\z}
     CLOCK_KEYS = %w[at time start end].freeze
     CLOCK_LISTS = %w[row_times step_times word_times line_times].freeze
 
@@ -67,6 +68,12 @@ module MotionGate
         end
 
         @effects[index] = shifted(effect, start, ending).merge('plane' => plane, 'z_index' => order)
+        if effect['type'] == 'transition' && @request.key?('transition_variant')
+          variant = @request.fetch('transition_variant')
+          raise InvalidEdit, 'Выберите поддерживаемый переход' unless %w[wipe dip-dark dip-light].include?(variant)
+
+          @effects[index]['variant'] = variant
+        end
         # Shortening an effect also removes keys outside its new interval.
         @effects[index]['transform_keys']&.reject! { |key| key['at'] >= ending }
         [[start, effect.fetch('start')].min, [ending, effect.fetch('end')].max]
@@ -88,7 +95,7 @@ module MotionGate
         raise InvalidEdit, 'Неверный экран телефона' unless row.is_a?(Hash)
 
         file, name = row.values_at('image', 'label')
-        unless file.is_a?(String) && %r{\Aeditor-assets/[0-9a-f]{32}\.webp\z}.match?(file) &&
+        unless file.is_a?(String) && SCREEN_ASSET.match?(file) &&
                name.is_a?(String) && name.strip.length.between?(1, 44)
           raise InvalidEdit, 'У каждого телефона должен быть скриншот и подпись до 44 символов'
         end
@@ -97,8 +104,8 @@ module MotionGate
     end
 
     def edit_keys(effect)
-      unless %w[panel diagram cta].include?(effect['type']) || effect['variant'] == 'phone-showcase'
-        raise InvalidEdit, 'Ключи доступны для телефонов, схем, плашек и адресов'
+      unless %w[panel diagram cta].include?(effect['type']) || %w[phone-showcase source-zoom].include?(effect['variant'])
+        raise InvalidEdit, 'У эффекта нет редактируемых ключей'
       end
 
       at = key_time(effect, @request.fetch('at'), quantize: false)

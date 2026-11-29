@@ -244,6 +244,15 @@ module MotionGate
         raise InvalidEdit, 'Введите подпись для каждого телефона' if label.empty?
 
         screen = screens.fetch(row.fetch('screen')).merge('label' => label)
+        if row.key?('image')
+          image = row.fetch('image')
+          unless image.is_a?(String) && TimelineEdit::SCREEN_ASSET.match?(image)
+            raise InvalidEdit, 'Загрузите новый снимок экрана'
+          end
+
+          screen['image'] = image
+          screen.delete('crop')
+        end
         # Timing belongs to the entrance slot. Keep the capture, crop and icon together.
         if screens[slot].key?('at')
           screen['at'] = screens[slot].fetch('at')

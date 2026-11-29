@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image,ImageDraw,ImageOps
 from render import Layout,probe
 from effects import Motion,EFFECT_TYPES
-from effect_transform import validate_transform
+from effect_transform import pose, validate_transform
 from caption_layout import write_srt
 from screen_sequence import validate_sequence
 from font_roles import validate_font_roles
@@ -177,8 +177,23 @@ def main():
             if crop and not stage_active:
                 original,mask=crop_source(original,crop),crop_source(mask,crop)
             row = track[min(round(t*a.fps),len(track)-1)] if track is not None else None
+            zoom = next((e for _,e in reversed(active) if e.get('variant')=='source-zoom'),None)
+            if zoom is not None and not stage_active:
+                x,y,scale,_,_ = pose(zoom,t)
+                side = min(1,1/scale)
+                left = min(1-side,max(0,x/1080-side/2))
+                top = min(1-side,max(0,y/1920-side/2))
+                window = (left,top,left+side,top+side)
+                original,mask=crop_source(original,window),crop_source(mask,window)
+                if crop:
+                    a0,b0,a1,b1 = crop
+                    crop = (a0+left*(a1-a0),b0+top*(b1-b0),a0+window[2]*(a1-a0),b0+window[3]*(b1-b0))
+                else:
+                    crop = window
             fronts=[]
             for effect_index,e in active:
+                if e.get('variant')=='source-zoom':
+                    continue
                 b,f=motion.layers(original,e,t);back=b if back is None else Image.alpha_composite(back,b);front=f if front is None else Image.alpha_composite(front,f)
                 if row is not None:
                     fronts.append((effect_index,e,f))
