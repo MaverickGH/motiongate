@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #101215;
+  color: #fff9ed;
+  --muted: #b5bec4;
+  --edge: #363e47;
+  --surface: #191d23;
+  --mint: #82c7c4;
+  --coral: #ff6559;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+.mast { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px max(20px, calc((100vw - 1380px) / 2)); border-bottom: 1px solid var(--edge); }
+.brand { display: flex; gap: 10px; align-items: center; font-weight: 750; white-space: nowrap; letter-spacing: -.025em; }
+.mark { display: grid; place-items: center; width: 30px; height: 29px; background: var(--coral); color: #141519; font-weight: 900; clip-path: polygon(0 0, 100% 0, 100% 68%, 72% 100%, 0 100%); }
+.version, output { font: 12px ui-monospace, monospace; color: var(--muted); }
+.platform { display: flex; gap: 4px; }
+button, input, select { font: inherit; }
+button, select, input:not([type=range]) { border: 1px solid var(--edge); border-radius: 4px; background: #212630; color: inherit; padding: 8px 10px; min-height: 36px; }
+button { cursor: pointer; }
+button:disabled { cursor: wait; opacity: .58; }
+button:hover:not(:disabled) { border-color: var(--mint); }
+button[aria-pressed=true] { background: #233a3c; color: #c8efeb; border-color: #526f70; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+main { width: min(100%, 1420px); margin: auto; display: grid; grid-template-columns: minmax(0,1.65fr) minmax(300px,1fr); min-height: calc(100dvh - 68px); }
+.viewer { min-width: 0; padding: 22px; }
+.viewer-top, .check-head, .transport { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+h1, h2, p { margin-top: 0; }
+h1 { font-size: 23px; margin-bottom: 0; letter-spacing: -.035em; }
+h2 { font-size: 17px; margin-bottom: 12px; letter-spacing: -.015em; }
+.stage { margin-top: 15px; min-height: 210px; border: 1px solid var(--edge); display: grid; place-items: center; padding: 12px; background: #090c0e; }
+.portrait { position: relative; isolation: isolate; overflow: hidden; width: min(100%, 360px, 37dvh); aspect-ratio: 9 / 16; background: #171d22; }
+video { width: 100%; height: 100%; display: block; object-fit: contain; }
+.safe, .selection { position: absolute; pointer-events: none; }
+.safe { border: 1px dashed #c3f6ef; box-shadow: 0 0 0 65px #0b151460; }
+.selection { border: 1px solid var(--coral); }
+.selection button { position: absolute; right: 0; top: 0; min-height: 29px; padding: 1px 8px; background: var(--coral); border-color: var(--coral); color: #151518; pointer-events: auto; touch-action: none; cursor: grab; }
+.transport { margin-top: 12px; }
+input[type=range] { flex: 1; min-width: 45px; accent-color: var(--coral); }
+.status { min-height: 22px; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.exports { display: flex; gap: 15px; font-size: 12px; margin-top: 5px; }
+.exports a { color: var(--mint); }
+.status[data-error=true] { color: #ffa598; }
+.inspector { background: var(--surface); border-left: 1px solid var(--edge); }
+.inspector section { padding: 19px 22px; border-bottom: 1px solid var(--edge); }
+label { color: var(--muted); font-size: 12px; }
+label input, label select, select { display: block; width: 100%; margin-top: 5px; min-width: 0; }
+form, .fields { margin-top: 10px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(83px,1fr)); gap: 8px; }
+.apply { margin-top: 10px; background: var(--coral); color: #171416; border-color: var(--coral); font-weight: 700; }
+.quiet, .check-summary { margin: 9px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.check-head h2 { margin-bottom: 0; }
+.issues { list-style: none; padding: 0; margin: 10px 0 0; max-height: 220px; overflow: auto; }
+.issues button { text-align: left; width: 100%; font-size: 13px; margin-bottom: 5px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  main { grid-template-columns: minmax(0,1fr); }
+  .viewer { padding: 14px; }
+  .inspector { border-left: 0; border-top: 1px solid var(--edge); }
+  .mast { padding-inline: 14px; }
+}
+@media (max-width: 400px) {
+  .version { display: none; }
+  .platform button, .transport button { font-size: 12px; padding-inline: 7px; }
+}

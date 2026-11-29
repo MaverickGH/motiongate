@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MotionGate 2.4 · Редактор превью</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/editor.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.4</span></div>
+    <div class="platform" role="group" aria-label="Направляющие">
+      <button type="button" data-guide="reels" aria-pressed="true">Reels</button>
+      <button type="button" data-guide="shorts" aria-pressed="false">Shorts</button>
+      <button type="button" data-guide="none" aria-pressed="false">Чистый</button>
+    </div>
+  </header>
+  <main>
+    <section class="viewer" aria-label="Превью">
+      <div class="viewer-top"><h1>Редактор превью</h1><output id="counter">00:00 / 00:00</output></div>
+      <div class="stage">
+        <div class="portrait" id="portrait">
+          <video id="preview" playsinline preload="auto" aria-label="Собранное превью"></video>
+          <video id="source" playsinline muted preload="none" aria-label="Исходный кадр для кропа" hidden></video>
+          <div id="safe" class="safe" aria-hidden="true"></div>
+          <div id="selection" class="selection" hidden>
+            <button id="move" type="button" aria-label="Переместить выделение" title="Перетащите мышью или используйте стрелки">↕</button>
+          </div>
+        </div>
+      </div>
+      <div class="transport">
+        <button id="play" type="button">Смотреть</button>
+        <input id="seek" type="range" min="0" max="0" step="0.033333" value="0" aria-label="Позиция в ролике">
+        <button id="sourceMode" type="button" aria-pressed="false" hidden>Кроп в исходнике</button>
+      </div>
+      <p id="status" class="status" role="status">Открываю проект…</p>
+      <div class="exports"><a href="/export/timeline.json" download="timeline.json">Таймлайн JSON</a><a href="/export/captions.json" download="captions.json">CAPS JSON</a></div>
+    </section>
+    <aside class="inspector" aria-label="Правки и проверка">
+      <section>
+        <h2>Субтитры CAPS</h2>
+        <label for="cue">Реплика</label>
+        <select id="cue"></select>
+        <form id="caption" hidden>
+          <div id="words" class="fields"></div>
+          <div class="fields">
+            <label>Кегль <input id="captionSize" type="number" min="56" max="150" placeholder="Из стиля"></label>
+            <label>Нижняя граница, px <input id="captionBottom" type="number" min="240" max="1920" placeholder="Из сцены"></label>
+          </div>
+          <button class="apply">Применить CAPS</button>
+        </form>
+      </section>
+      <section>
+        <h2>Кроп и плашки</h2>
+        <label for="layer">Слой в текущем кадре</label>
+        <select id="layer"><option value="">Нет активных слоёв</option></select>
+        <form id="layerForm" hidden>
+          <label id="nameField">Текст плашки <input id="layerTitle" type="text" maxlength="150"></label>
+          <label id="fitField">Вписывание
+            <select id="fit"><option value="contain">Целиком</option><option value="cover">Заполнить кадр</option></select>
+          </label>
+          <p id="cropHelp" class="quiet" hidden>Границы в процентах от исходника. Выделение можно перетащить в режиме кропа.</p>
+          <div id="coordinates" class="fields"></div>
+          <button class="apply">Применить к слою</button>
+        </form>
+      </section>
+      <section>
+        <div class="check-head"><h2>Проверка кадра</h2><button id="checkAll" type="button">Весь ролик</button></div>
+        <p class="quiet">Направляющие примерные. Интерфейс приложений зависит от устройства и размещения.</p>
+        <p id="checkSummary" class="check-summary" aria-live="polite">Жду первый фрагмент.</p>
+        <ul id="issues" class="issues"></ul>
+      </section>
+    </aside>
+  </main>
+</body>
+</html>

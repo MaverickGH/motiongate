@@ -1,8 +1,8 @@
 {
   "name": "motiongate-vfx",
   "displayName": "MotionGate · Legion VFX Suite",
-  "description": "Compare edits and add VFX over real footage: 16 effect types, locked presenter layouts, person-mask compositing and word-timed CAPS captions. Python + FFmpeg.",
-  "version": "2.3.0",
+  "description": "Edit CAPS, crop and panels in local previews, check Reels and Shorts guides, and composite 16 effect types over real footage. Python + FFmpeg.",
+  "version": "2.4.0",
   "author": {
     "name": "MaverickGH"
   },

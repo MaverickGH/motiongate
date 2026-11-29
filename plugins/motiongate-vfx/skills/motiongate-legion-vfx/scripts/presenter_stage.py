@@ -137,9 +137,7 @@ def _layer(p, frame, entry, state):
     return texture,(cx-texture.width//2,cy-texture.height//2)
 
 
-def render_presenter_stage(p,frame,effect,time):
-    stage=Image.new('RGBA',(p.w,p.h),'#0a1018')
-    world=Image.new('RGBA',stage.size)
+def stage_states(effect,time):
     camera=effect.get('camera',[])
     cx,cy,zoom=540,810,1
     if camera:
@@ -151,6 +149,13 @@ def render_presenter_stage(p,frame,effect,time):
         if not entry.get('fixed'):
             x,y,w,h=state['box']
             state={**state,'box':[(x-cx)*zoom+540,(y-cy)*zoom+810,w*zoom,h*zoom]}
+        yield entry,state,(1 if entry.get('fixed') else zoom)
+
+
+def render_presenter_stage(p,frame,effect,time):
+    stage=Image.new('RGBA',(p.w,p.h),'#0a1018')
+    world=Image.new('RGBA',stage.size)
+    for entry,state,_ in stage_states(effect,time):
         placed=_layer(p,frame,entry,state)
         if placed:
             world.alpha_composite(*placed)

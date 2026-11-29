@@ -1,0 +1,4 @@
+{
+  "reels": { "name": "Reels", "box": [72, 270, 930, 1248] },
+  "shorts": { "name": "Shorts", "box": [72, 175, 916, 1480] }
+}

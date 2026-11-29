@@ -32,3 +32,5 @@ For a metallic title beside the presenter or a layered evidence gallery, see [Ki
 When successive product beats need the same presenter and screen space, use the [shared presenter stage](references/presenter-stage.md) with independent layer and parent-camera keyframes.
 
 For short matched A/B comparisons, see [edit approaches](references/edit-approaches.md). Use `compare_edits.py` with a common source, mask, caption file and exact time interval.
+
+For word-by-word CAPS edits, framing and panel placement, use the [local preview editor](references/preview-editor.md). Re-render the current window, review guide collisions and export edited sidecars for the final render.

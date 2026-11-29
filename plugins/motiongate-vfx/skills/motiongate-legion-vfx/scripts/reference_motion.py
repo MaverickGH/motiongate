@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Legion VFX v2 compositor: typed timelines, depth layers and large captions."""
 import argparse,json,math,subprocess
+from bisect import bisect_right
 from pathlib import Path
-from PIL import Image,ImageDraw,ImageFilter
+from PIL import Image,ImageDraw,ImageOps
 from render import Layout,probe
 from effects import Motion,EFFECT_TYPES
 from caption_layout import write_srt
@@ -10,6 +11,7 @@ from screen_sequence import validate_sequence
 from font_roles import validate_font_roles
 from presenter_stage import validate_stage
 from orbit_emblems import validate_emblems
+from preview_check import PreviewCheck, frame_items
 
 HERE=Path(__file__).resolve().parents[1]
 
@@ -36,6 +38,27 @@ def validate(effects,duration):
         if e.get('type')=='orbit' and e.get('variant')=='emblem':validate_emblems(e)
         if e.get('track') and any(b['time']<=a['time'] for a,b in zip(e['track'],e['track'][1:])):raise ValueError('Track times must be strictly increasing')
 
+
+def validate_source_crops(crops,duration):
+    previous = 0
+    for item in crops:
+        if not previous <= item['start'] < item['end'] <= duration+.02:
+            raise ValueError('Source crop windows must be ordered and within the source')
+        crop = item['crop']
+        if len(crop)!=4 or not (0<=crop[0]<=crop[2]-.04999 and crop[2]<=1
+                              and 0<=crop[1]<=crop[3]-.04999 and crop[3]<=1):
+            raise ValueError('Source crop must preserve at least 5% of the source on each axis')
+        previous = item['end']
+
+
+def crop_source(image, crop):
+    box = tuple(round(v*size) for v,size in zip(crop,image.size*2))
+    return ImageOps.fit(image.crop(box), image.size, resample_for(image))
+
+
+def resample_for(image):
+    return Image.Resampling.BILINEAR if image.mode == 'L' else Image.Resampling.LANCZOS
+
 def demo_stage(w,h,t,brand,label=None):
     img=Image.new('RGB',(w,h),'#14171e');d=ImageDraw.Draw(img);s=w/1080
     if label:
@@ -50,7 +73,8 @@ def demo_stage(w,h,t,brand,label=None):
     return img,mask
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--input');p.add_argument('--mask');p.add_argument('--captions');p.add_argument('--timeline',required=True);p.add_argument('--output',required=True);p.add_argument('--width',type=int,default=1080);p.add_argument('--fps',type=int,default=30);p.add_argument('--limit',type=float);p.add_argument('--start',type=float,default=0);p.add_argument('--still',type=float);p.add_argument('--config');p.add_argument('--assets');p.add_argument('--caption-style',choices=['editorial','punch','glass']);p.add_argument('--caption-size',type=int);p.add_argument('--demo',action='store_true');p.add_argument('--audit');p.add_argument('--srt-out');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--input');p.add_argument('--mask');p.add_argument('--captions');p.add_argument('--timeline',required=True);p.add_argument('--output');p.add_argument('--width',type=int,default=1080);p.add_argument('--fps',type=int,default=30);p.add_argument('--limit',type=float);p.add_argument('--start',type=float,default=0);p.add_argument('--still',type=float);p.add_argument('--config');p.add_argument('--assets');p.add_argument('--caption-style',choices=['editorial','punch','glass']);p.add_argument('--caption-size',type=int);p.add_argument('--demo',action='store_true');p.add_argument('--audit');p.add_argument('--srt-out');p.add_argument('--preview-check');p.add_argument('--validate-only',action='store_true');a=p.parse_args()
+    if not a.validate_only and not a.output:p.error('--output is required for rendering')
     if a.width<=0 or a.width%2 or a.fps<=0:raise ValueError('Use positive even width and positive FPS')
     effects,data,asset_root=load_timeline(a.timeline);cfg=data.get('style',{})
     if a.config:
@@ -69,7 +93,11 @@ def main():
         if not a.input or not a.mask:raise ValueError('Filmed source requires --input and a per-frame --mask; --demo is only for a nonpersonal graphic stage')
         meta=probe(a.input);v=next(s for s in meta['streams'] if s['codec_type']=='video');duration=float(meta['format']['duration']);w=a.width;h=round(w*v['height']/v['width']/2)*2
     if abs(h/w-16/9)>.015:raise ValueError('Default layout requires 9:16 footage; redesign the layout for other aspect ratios')
-    validate(effects,duration);start=a.still if a.still is not None else a.start
+    validate(effects,duration)
+    source_crops=data.get('source_crops',[])
+    validate_source_crops(source_crops,duration)
+    if a.validate_only:return
+    start=a.still if a.still is not None else a.start
     if not 0<=start<duration:raise ValueError('Start outside source')
     count=1 if a.still is not None else round(min(duration-start,a.limit or duration)*a.fps)
     font=str(HERE/'assets/ubuntu-700.ttf');cap=Layout(w,h,captions,[],font,caption_cfg);motion=Motion(w,h,font,[]);motion.configure(cfg,a.assets or asset_root)
@@ -83,6 +111,7 @@ def main():
                 {'bottom':bottom,'bounds':cap.caption_renderer.layout(c,bottom)['bounds']} for bottom in positions
             ]
     if a.srt_out:write_srt(a.srt_out,captions,cap.caption_renderer)
+    check=PreviewCheck(start,a.fps) if a.preview_check else None
     out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
     def decoder(file,pix):return subprocess.Popen(['ffmpeg','-v','error','-ss',str(start),'-i',file,'-an','-vf',f'scale={w}:{h},fps={a.fps}','-frames:v',str(count),'-f','rawvideo','-pix_fmt',pix,'pipe:1'],stdout=subprocess.PIPE)
     source=masks=enc=None
@@ -99,16 +128,31 @@ def main():
                 raw=source.stdout.read(w*h*3);rawmask=masks.stdout.read(w*h)
                 if len(raw)!=w*h*3 or len(rawmask)!=w*h:raise RuntimeError(f'Source/matte EOF at frame {i}/{count}')
                 original=Image.frombytes('RGB',(w,h),raw);mask=Image.frombytes('L',(w,h),rawmask)
-            active=sorted((e for e in effects if e['start']<=t<e['end']),key=lambda e:e.get('z_index',0));back=front=None
-            for e in active:
+            active=sorted(((index,e) for index,e in enumerate(effects) if e['start']<=t<e['end']),
+                          key=lambda indexed:indexed[1].get('z_index',0));back=front=None
+            stage_active=any(e['type']=='browser' and e.get('variant')=='presenter-stage' for _,e in active)
+            crop=next((item['crop'] for item in source_crops if item['start']<=t<item['end']),None)
+            if crop and not stage_active:
+                original,mask=crop_source(original,crop),crop_source(mask,crop)
+            for _,e in active:
                 b,f=motion.layers(original,e,t);back=b if back is None else Image.alpha_composite(back,b);front=f if front is None else Image.alpha_composite(front,f)
             img=original
             if back is not None:
                 img=Image.alpha_composite(img.convert('RGBA'),back).convert('RGB');img=Image.composite(original,img,mask)
             if front is not None:img=Image.alpha_composite(img.convert('RGBA'),front).convert('RGB')
-            position=next((e['caption_bottom'] for e in reversed(active)
+            position=next((e['caption_bottom'] for _,e in reversed(active)
                 if e['type']=='browser' and e.get('variant')=='presenter-stage' and e.get('caption_bottom') is not None),None)
             img=cap.draw(img,t) if position is None else cap.draw(img,t,caption_bottom=position)
+            if check is not None:
+                items=frame_items(active,t,cfg,crop)
+                index=bisect_right(cap.starts,t)-1
+                if index>=0 and t<captions[index]['end']:
+                    cue=captions[index]
+                    layout=cap.caption_renderer.layout(cue,position)
+                    items.append({'id':f'caption:{index}', 'label':cue['text'],
+                                  'bounds':[v/f for v,f in zip(layout['bounds'],[w/1080,h/1920]*2)],
+                                  'guide':True,'readability':layout['overflow_below_min']})
+                check.add(i,items)
             if a.still is not None:img.save(out)
             else:enc.stdin.write(img.tobytes())
             if i%150==0:print(f'{i}/{count}',flush=True)
@@ -120,6 +164,7 @@ def main():
         for proc in [source,masks,enc]:
             if proc and proc.poll() is None:proc.kill();proc.wait()
         raise
+    if check is not None:Path(a.preview_check).write_text(json.dumps(check.report(),ensure_ascii=False))
     if a.audit:Path(a.audit).write_text(json.dumps(audit,ensure_ascii=False,indent=2)+'\n')
     print(json.dumps({'output':str(out),'frames':count,'seconds':count/a.fps,'caption_review':sum(c['review'] for c in audit['caption_layout'])},ensure_ascii=False))
 

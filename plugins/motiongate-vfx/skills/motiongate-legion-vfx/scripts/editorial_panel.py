@@ -4,8 +4,11 @@ from PIL import ImageDraw
 from motion_primitives import CORAL, CREAM, MINT, smooth
 
 
+EDITORIAL_BOX = [64, 1048, 1016, 1370]
+
+
 def render_editorial_panel(primitives, effect, time):
-    x, y, right, bottom = effect.get('box', [64, 1048, 1016, 1370])
+    x, y, right, bottom = effect.get('box', EDITORIAL_BOX)
     tokens = primitives.config.get('design', {})
     accent = tokens.get('accent', CORAL)
     paper = tokens.get('text', CREAM)

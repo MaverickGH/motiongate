@@ -23,14 +23,16 @@ class CaptionRenderer:
         return self.fonts[px]
     def measure(self,text,size):return self.font(size).getlength(text)
     def layout(self,cue,bottom=None):
-        bottom=self.cfg['bottom'] if bottom is None else bottom
-        key=(bottom,tuple(w['text'] for w in cue['words']))
+        bottom=cue.get('bottom', self.cfg['bottom'] if bottom is None else bottom)
+        target_size=cue.get('size',self.cfg['size'])
+        min_size=min(target_size,self.cfg['min_size'])
+        key=(bottom,target_size,tuple(w['text'] for w in cue['words']))
         if key in self.layouts:return self.layouts[key]
-        words=cue['words'];n=len(words);maxw=self.cfg['max_width']*self.s;size=self.cfg['size'];groups=[list(range(n))]
+        words=cue['words'];n=len(words);maxw=self.cfg['max_width']*self.s;size=target_size;groups=[list(range(n))]
         def width(indices,sz):return self.measure(' '.join(words[i]['text'] for i in indices),sz)
         # Prefer two lines to tiny type. Function words and product names stay together.
         keep_pair=n==2 and (normalize(words[0]['text']) in FUNCTION_WORDS or tuple(normalize(w['text']) for w in words) in PROTECTED)
-        if keep_pair and width(groups[0],self.cfg['min_size'])<=maxw:
+        if keep_pair and width(groups[0],min_size)<=maxw:
             while width(groups[0],size)>maxw:size-=1
         if width(groups[0],size)>maxw and n>1:
             candidates=[]
@@ -41,8 +43,8 @@ class CaptionRenderer:
                 if (normalize(words[cut-1]['text']),normalize(words[cut]['text'])) in PROTECTED:score+=maxw*5
                 candidates.append((score,[a,b]))
             groups=min(candidates,key=lambda x:x[0])[1]
-        while max(width(g,size) for g in groups)>maxw and size>self.cfg['min_size']:size-=1
-        reduced=size<self.cfg['size']
+        while max(width(g,size) for g in groups)>maxw and size>min_size:size-=1
+        reduced=size<target_size
         # Never truncate a technical name; report exceptional fitting for review.
         overflow=max(width(g,size) for g in groups)>maxw
         while max(width(g,size) for g in groups)>maxw and size>30:size-=1
