@@ -21,16 +21,24 @@ def frame_items(active, time, style, source_crop=None):
     placed = []
     last_stage = next(((index, effect) for index, effect in reversed(active)
                        if effect.get('variant') == 'presenter-stage' and effect['type'] == 'browser'), None)
+    order = {index: rank for rank,(index,_) in enumerate(active)}
+    def stack(index, effect):
+        return order[index]+(len(active) if effect.get('plane','front')=='front' else 0)
+
+    front_stage = last_stage if last_stage and last_stage[1].get('plane','front')=='front' else None
     for index, effect in active:
         if effect['type'] == 'panel':
             placed.append({'id': f'panel:{index}', 'label': effect.get('title') or 'Плашка',
-                           'bounds': list(editorial_box(effect, style)), 'guide': effect.get('safe_zone', True)})
+                           'bounds': list(editorial_box(effect, style)), 'guide': effect.get('safe_zone', True),
+                           'hit': not front_stage or (effect.get('plane','front') == 'front' and order[index] > order[front_stage[0]]),
+                           'order': stack(index,effect)})
     if not last_stage:
         placed.append({'id':'source-crop', 'label':'Кроп исходника', 'bounds':[0,0,1080,1920],
                        'crop':source_crop or [0,0,1,1], 'guide':False})
     if last_stage:
         index, effect = last_stage
-        for layer, state, zoom in stage_states(effect, time):
+        layers = list(stage_states(effect,time))
+        for rank,(layer,state,zoom) in enumerate(layers):
             if state.get('alpha', 1) <= 0:
                 continue
             x, y, w, h = state['box']
@@ -41,7 +49,9 @@ def frame_items(active, time, style, source_crop=None):
             label = layer.get('text') or layer['id']
             placed.append({'id': f'layer:{index}:{layer["id"]}', 'label': label,
                            'bounds': [cx-half_w, cy-half_h, cx+half_w, cy+half_h],
-                           'box': [x,y,w,h], 'zoom': zoom,
+                           'box': [x,y,w,h], 'zoom': zoom, 'angle': state.get('angle',0),
+                           'hit': layer['kind'] != 'presenter',
+                           'order': stack(index,effect)+(rank+1)/(len(layers)+1),
                            'guide': layer.get('safe_zone', layer['kind'] != 'presenter')})
     return placed
 

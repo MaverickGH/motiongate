@@ -8,6 +8,7 @@ require 'tmpdir'
 
 module MotionGate
   CHUNK_SECONDS = 4
+  HISTORY_LIMIT = 24
   EDITOR = File.expand_path('../editor', __dir__)
   PROFILES = JSON.parse(File.read(File.join(EDITOR, 'profiles.json'), encoding: 'UTF-8'))
 
@@ -246,6 +247,7 @@ module MotionGate
       @lock = Mutex.new
       @render_lock = Mutex.new
       @previews = {}
+      @history = []
       @rendered = 0
       @duration = duration(@source)
       @frame_count = (@duration * @fps).round
@@ -262,10 +264,10 @@ module MotionGate
     end
 
     def state_for_ui
-      state, rendered = @lock.synchronize { [@state, @rendered] }
+      state, rendered, undo = @lock.synchronize { [@state, @rendered, !@history.empty?] }
       state.merge('panel_boxes' => panel_boxes(state.fetch('timeline')),
                   'duration' => @frame_count.fdiv(@fps), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
-                  'profiles' => PROFILES, 'rendered' => rendered, 'head_track' => !@head_track.nil?)
+                  'profiles' => PROFILES, 'rendered' => rendered, 'undo_available' => undo, 'head_track' => !@head_track.nil?)
     end
 
     def sidecar(key)
@@ -281,12 +283,29 @@ module MotionGate
         validate(candidate.fetch('timeline'))
         candidate['revision'] += 1
         save(candidate)
+        @history.push({state: @state, interval: interval})
+        @history.shift if @history.length > HISTORY_LIMIT
         @state = candidate
         {'revision' => @state['revision'], 'interval' => interval}
       end
     end
 
-    def preview(chunk)
+    def undo(revision)
+      @lock.synchronize do
+        raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
+
+        entry = @history.last
+        raise InvalidEdit, 'Нет правок для отмены в этом запуске' unless entry
+
+        restored = entry.fetch(:state).merge('revision' => revision + 1)
+        save(restored)
+        @history.pop
+        @state = restored
+        {'revision' => restored['revision'], 'interval' => entry.fetch(:interval)}
+      end
+    end
+
+    def preview(chunk, view = 'after')
       chunk_frames = @fps * CHUNK_SECONDS
       unless chunk.is_a?(Integer) && chunk >= 0 && chunk * chunk_frames < @frame_count
         raise InvalidEdit, 'Фрагмент за пределами ролика'
@@ -295,12 +314,22 @@ module MotionGate
       start = chunk * CHUNK_SECONDS
       count = [chunk_frames, @frame_count - chunk * chunk_frames].min
       ending = start + count.fdiv(@fps)
-      state = @lock.synchronize { @state }
-      key = signature(state, start, ending)
+      state, previous = @lock.synchronize do
+        latest = @history.reverse.find do |entry|
+          left, right = entry.fetch(:interval)
+          left < ending && right > start
+        end
+        [@state, latest && latest.fetch(:state)]
+      end
+      raise InvalidEdit, 'Неизвестный режим сравнения' unless %w[after before].include?(view)
+      raise InvalidEdit, 'У этого окна пока нет прошлой версии' if view == 'before' && !previous
+
+      variant = view == 'before' ? previous : state
+      key = signature(variant, start, ending)
       @render_lock.synchronize do
         cached = @lock.synchronize { @previews[key] }
-        preview = cached || render_window(state, key, start, ending, count)
-        preview.merge('cached' => !cached.nil?, 'revision' => state.fetch('revision'))
+        preview = cached || render_window(variant, key, start, ending, count)
+        preview.merge('cached' => !cached.nil?, 'revision' => state.fetch('revision'), 'has_before' => !previous.nil?)
       end
     end
 

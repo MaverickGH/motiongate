@@ -91,8 +91,10 @@ module MotionGate
         raise InvalidEdit, 'Ожидается объект правки' unless edit.is_a?(Hash)
 
         json(response, 200, @project.edit(data.fetch('revision'), edit))
+      when '/api/undo'
+        json(response, 200, @project.undo(data.fetch('revision')))
       when '/api/preview'
-        json(response, 200, @project.preview(data.fetch('chunk')))
+        json(response, 200, @project.preview(data.fetch('chunk'), data.fetch('view', 'after')))
       else
         json(response, 404, 'error' => 'Маршрут не найден')
       end

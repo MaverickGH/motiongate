@@ -1,4 +1,4 @@
-# MotionGate · Legion VFX Suite 2.5
+# MotionGate · Legion VFX Suite 2.6
 
 17 скиллов: режиссура, подбор исходных материалов, крупные CAPS-субтитры, общий исполняемый backend и 13 семейств графики. Backend поддерживает 16 типов эффектов: glass, orbit, spotlight, panel, timeline, cta, kinetic, callout, transition, terminal, metrics, comparison, browser, diagram, notifications, focus.
 
@@ -38,6 +38,8 @@ API и профессиональные критерии: skills/motiongate-legi
 Обновление 2.1 добавляет пресет Legion Creator, поэтапные редакционные плашки, раскрытие скриншотов и шрифты Geist, Inter, IBM Plex Mono и Albert Sans. Роли шрифтов и схема анимации описаны в [справочнике](skills/motiongate-legion-vfx/references/creator-system.md).
 
 В 2.2 доступны титр с металлическим градиентом и окном ведущего, а также движущаяся галерея на основе приёмов Presenter Tech. [Исходники, применение и лицензии](skills/motiongate-legion-vfx/references/kinetic-tech.md).
+
+В 2.6 плашки выбираются кликом по кадру или замечанию, перемещаются мышью и меняют размер за углы. Доступны отмена правки и показ предыдущей версии на той же секунде.
 
 В 2.5 редактор умеет делить и объединять реплики, сдвигать момент смены и проверять голову ведущего по локальному треку.
 

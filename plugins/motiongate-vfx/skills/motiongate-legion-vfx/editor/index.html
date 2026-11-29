@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 2.5 · Редактор превью</title>
+  <title>MotionGate 2.6 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.5</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.6</span></div>
     <div class="platform" role="group" aria-label="Направляющие">
       <button type="button" data-guide="reels" aria-pressed="true">Reels</button>
       <button type="button" data-guide="shorts" aria-pressed="false">Shorts</button>
@@ -18,14 +18,26 @@
   </header>
   <main>
     <section class="viewer" aria-label="Превью">
-      <div class="viewer-top"><h1>Редактор превью</h1><output id="counter">00:00 / 00:00</output></div>
+      <div class="viewer-top">
+        <h1>Редактор превью</h1>
+        <div class="viewer-actions">
+          <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
+          <button id="compare" type="button" disabled aria-pressed="false">До / после</button>
+          <output id="counter">00:00 / 00:00</output>
+        </div>
+      </div>
       <div class="stage">
         <div class="portrait" id="portrait">
           <video id="preview" playsinline preload="auto" aria-label="Собранное превью"></video>
           <video id="source" playsinline muted preload="none" aria-label="Исходный кадр для кропа" hidden></video>
           <div id="safe" class="safe" aria-hidden="true"></div>
           <div id="headBox" class="head-box" aria-hidden="true" hidden></div>
+          <span class="view-label" id="viewLabel" hidden>До правки</span>
           <div id="selection" class="selection" hidden>
+            <button class="corner" data-corner="nw" type="button" aria-label="Размер, верхний левый угол"></button>
+            <button class="corner" data-corner="ne" type="button" aria-label="Размер, верхний правый угол"></button>
+            <button class="corner" data-corner="sw" type="button" aria-label="Размер, нижний левый угол"></button>
+            <button class="corner" data-corner="se" type="button" aria-label="Размер, нижний правый угол"></button>
             <button id="move" type="button" aria-label="Переместить выделение" title="Перетащите мышью или используйте стрелки">↕</button>
           </div>
         </div>

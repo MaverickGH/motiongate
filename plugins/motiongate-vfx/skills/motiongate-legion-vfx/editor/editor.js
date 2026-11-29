@@ -13,6 +13,7 @@ let sourceMode = false;
 let busy = false;
 let allIssues = null;
 let allHead = null;
+let beforeMode = false;
 
 function message(text, error = false) {
   $('status').textContent = text;
@@ -37,7 +38,12 @@ async function api(path, body) {
 
 function setBusy(value) {
   busy = value;
-  for (const button of document.querySelectorAll('#play, #checkAll, #seek, #cue, #layer, #sourceMode, .apply, #splitCue, #mergeCue, #moveBoundary')) button.disabled = value;
+  for (const button of document.querySelectorAll('#checkAll, #seek, #cue, #layer')) button.disabled = value;
+  for (const button of document.querySelectorAll('#play, #sourceMode, .apply, #splitCue, #mergeCue, #moveBoundary')) {
+    button.disabled = value || beforeMode;
+  }
+  $('undo').disabled = value || !project?.undo_available;
+  $('compare').disabled = value || !current?.has_before;
 }
 
 async function run(work) {
@@ -205,7 +211,7 @@ function numbers() {
 
 function drawHead() {
   const item = activeItems().find((entry) => entry.id === 'presenter-head');
-  $('headBox').hidden = sourceMode || !$('showHead').checked || !item;
+  $('headBox').hidden = beforeMode || sourceMode || !$('showHead').checked || !item;
   if (!$('headBox').hidden) place($('headBox'), item.bounds);
 }
 
@@ -213,7 +219,7 @@ function drawSelection(draft = false) {
   drawHead();
   const selected = layerSelection();
   const node = $('selection');
-  if (!selected?.item) {
+  if (beforeMode || !selected?.item) {
     node.hidden = true;
     return;
   }
@@ -221,12 +227,14 @@ function drawSelection(draft = false) {
   let box = item.bounds;
   const isCrop = layer?.kind === 'presenter';
   if (sourceMode && isCrop) box = numbers().map((n, i) => n * (i % 2 ? 19.2 : 10.8));
-  else if (draft && !isCrop) {
-    const [x, y, w, h] = numbers();
+  else if (!isCrop && (draft || item.box)) {
+    const [x, y, w, h] = draft ? numbers() : item.box;
     box = [x, y, x + w, y + h];
   }
   node.hidden = !box.every(Number.isFinite);
   $('move').hidden = isCrop && !sourceMode;
+  for (const handle of node.querySelectorAll('.corner')) handle.hidden = isCrop;
+  node.style.transform = !isCrop && item.angle ? `rotate(${-item.angle}deg)` : '';
   if (!node.hidden) place(node, box);
 }
 
@@ -272,7 +280,11 @@ function showIssues() {
     const button = document.createElement('button');
     const name = names[issue.profile] || project.profiles[issue.profile].name;
     button.textContent = [clock(issue.start), name, issue.label, issue.sides.map((side) => sides[side]).join(', ')].filter(Boolean).join(' · ');
-    button.addEventListener('click', () => run(() => seek(issue.start)));
+    button.addEventListener('click', () => run(async () => {
+      await seek(issue.start);
+      const key = issue.id.startsWith('front:') ? issue.id.replace('front:', 'panel:') : issue.id;
+      chooseLayer(key);
+    }));
     li.append(button);
     if (issue.target) {
       const action = document.createElement('button');
@@ -318,9 +330,11 @@ async function seek(seconds, refresh = false) {
   updatePlay();
   updateCounter();
   const chunk = Math.floor(time / project.chunk_seconds);
+  if (beforeMode) setComparison(false);
   if (refresh || !current || current.chunk !== chunk) {
     message(`Готовлю ${clock(chunk * project.chunk_seconds)}…`);
     const result = await api('/api/preview', {chunk});
+    if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
     const report = await api(result.check);
     current = {...result, chunk, report};
     video.src = result.url;
@@ -333,6 +347,60 @@ async function seek(seconds, refresh = false) {
   showIssues();
   drawSelection();
 }
+
+function chooseLayer(key) {
+  if (![...$('layer').options].some((entry) => entry.value === key)) return false;
+  $('layer').value = key;
+  layerFields();
+  return true;
+}
+
+function setComparison(active) {
+  beforeMode = active;
+  $('compare').setAttribute('aria-pressed', String(active));
+  $('viewLabel').hidden = !active;
+  if (!active && current && video.getAttribute('src') !== current.url) video.src = current.url;
+  drawSelection();
+}
+
+$('compare').addEventListener('click', () => run(async () => {
+  video.pause();
+  updatePlay();
+  if (sourceMode) switchSource(false);
+  if (beforeMode) setComparison(false);
+  else {
+    const earlier = await api('/api/preview', {chunk: current.chunk, view:'before'});
+    if (earlier.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
+    video.src = earlier.url;
+    setComparison(true);
+  }
+  video.currentTime = time - current.start;
+  message(beforeMode ? `До правки · ${clock(time)}` : `После правки · ${clock(time)}`);
+}));
+
+function undo() {
+  if (!project?.undo_available) return;
+  run(async () => {
+    const result = await api('/api/undo', {revision:project.revision});
+    project = await api('/api/project');
+    if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
+    const [start,end] = result.interval;
+    allIssues = null;
+    allHead = null;
+    await seek(time >= start && time < end ? time : start, true);
+    message(`Отменено · ${$('status').textContent}`);
+  });
+}
+
+$('undo').addEventListener('click', undo);
+document.addEventListener('keydown', (event) => {
+  const typing = event.target.closest('input, textarea, select, [contenteditable]');
+  if (!typing && !busy && !event.shiftKey && (event.metaKey || event.ctrlKey) &&
+      event.key.toLowerCase() === 'z' && project?.undo_available) {
+    event.preventDefault();
+    undo();
+  }
+});
 
 async function commit(edit, at = time) {
   const selectedCue = $('cue').value;
@@ -379,8 +447,7 @@ $('moveBoundary').addEventListener('click', () => {
 });
 $('showHead').addEventListener('change', drawHead);
 
-$('layerForm').addEventListener('submit', (event) => {
-  event.preventDefault();
+function layerEdit() {
   const selected = layerSelection();
   if (!selected) return;
   const {index, layer, key} = selected;
@@ -396,7 +463,13 @@ $('layerForm').addEventListener('submit', (event) => {
     edit = {kind: 'layer', index, layer: layer.id, title,
       offset: [(x - prevX) / zoom, (y - prevY) / zoom], scale: [w / prevW, h / prevH]};
   }
-  run(() => commit(edit));
+  return edit;
+}
+
+$('layerForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const edit = layerEdit();
+  if (edit && !beforeMode) run(() => commit(edit));
 });
 
 function moveDraft(deltaX, deltaY, original) {
@@ -411,26 +484,121 @@ function moveDraft(deltaX, deltaY, original) {
   drawSelection(true);
 }
 
+const portrait = $('portrait');
 let drag;
-$('move').addEventListener('pointerdown', (event) => {
-  if (busy) return;
+
+function inDesign(event) {
+  const rect = portrait.getBoundingClientRect();
+  return [(event.clientX - rect.left) * 1080 / rect.width,
+    (event.clientY - rect.top) * 1920 / rect.height];
+}
+
+function turn(x, y, degrees) {
+  const angle = degrees * Math.PI / 180;
+  return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
+}
+
+function pick(x, y) {
+  return activeItems().filter((item) => item.hit).sort((a,b) => b.order-a.order).find((item) => {
+    const [left, top, right, bottom] = item.bounds;
+    if (x < left || x > right || y < top || y > bottom) return false;
+    if (!item.angle) return true;
+    const [bx,by,w,h] = item.box;
+    const [dx,dy] = turn(x-bx-w/2,y-by-h/2,item.angle);
+    return Math.abs(dx) <= w/2 && Math.abs(dy) <= h/2;
+  });
+}
+
+function drawSize(dx, dy) {
+  const [x,y,w,h] = drag.values;
+  const [localX,localY] = turn(dx,dy,drag.angle);
+  const sx = drag.corner.endsWith('e') ? 1 : -1;
+  const sy = drag.corner.startsWith('s') ? 1 : -1;
+  const w2 = Math.max(drag.minW, Math.min(drag.maxW,w+sx*localX));
+  const h2 = Math.max(drag.minH, Math.min(drag.maxH,h+sy*localY));
+  const [cx,cy] = turn(sx*(w2-w)/2,sy*(h2-h)/2,-drag.angle);
+  const box = [x+(w-w2)/2+cx,y+(h-h2)/2+cy,w2,h2];
+  $('coordinates').querySelectorAll('input').forEach((input,i) => {input.value = rounded(box[i]);});
+  drawSelection(true);
+}
+
+portrait.addEventListener('pointerdown', (event) => {
+  if (busy || beforeMode || event.button !== 0 || !event.isPrimary) return;
+  const [x,y] = inDesign(event);
+  const corner = event.target.dataset.corner;
+  const move = event.target === $('move');
+  if (!corner && !move) {
+    if (sourceMode) return;
+    const hit = pick(x,y);
+    if (!hit) {
+      chooseLayer('');
+      return;
+    }
+    video.pause();
+    updatePlay();
+    chooseLayer(hit.id);
+  }
+  const chosen = layerSelection();
+  if (!chosen?.item) return;
   video.pause();
   updatePlay();
-  drag = {x: event.clientX, y: event.clientY, values: numbers()};
-  event.target.setPointerCapture(event.pointerId);
+  const minHeight = chosen.effect?.variant === 'editorial' ? 173+44*(chosen.effect.lines?.length || 0) : 180;
+  const values = numbers();
+  drag = {x,y,values,corner,moved:false,id:event.pointerId,angle:chosen.item.angle || 0,
+    minW:chosen.layer ? Math.max(18,values[2]*.1) : 240,
+    minH:chosen.layer ? Math.max(18,values[3]*.1) : minHeight,
+    maxW:chosen.layer ? Math.min(3240,values[2]*5) : 2160,
+    maxH:chosen.layer ? Math.min(5760,values[3]*5) : 3840};
+  portrait.setPointerCapture(event.pointerId);
 });
-$('move').addEventListener('pointermove', (event) => {
-  if (!drag) return;
-  const box = $('portrait').getBoundingClientRect();
-  moveDraft((event.clientX - drag.x) / box.width * (sourceMode ? 100 : 1080),
-    (event.clientY - drag.y) / box.height * (sourceMode ? 100 : 1920), drag.values);
+
+portrait.addEventListener('pointermove', (event) => {
+  const [x,y] = inDesign(event);
+  if (!drag) {
+    portrait.dataset.draggable = !busy && !beforeMode && !sourceMode && Boolean(pick(x,y));
+    return;
+  }
+  if (event.pointerId !== drag.id) return;
+  const dx = x-drag.x, dy = y-drag.y;
+  if (!drag.moved && Math.hypot(dx,dy) < 9) return;
+  drag.moved = true;
+  portrait.dataset.dragging = true;
+  if (drag.corner) drawSize(dx,dy);
+  else moveDraft(dx/(sourceMode ? 10.8 : 1),dy/(sourceMode ? 19.2 : 1),drag.values);
 });
-for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  $('move').addEventListener(eventName, () => { drag = null; });
+
+function endDrag(event, commitDrag) {
+  if (!drag || event.pointerId !== drag.id) return;
+  const finished = drag;
+  drag = null;
+  portrait.dataset.dragging = false;
+  if (!finished.moved) return;
+  if (commitDrag) {
+    const edit = layerEdit();
+    if (edit) run(() => commit(edit));
+  } else layerFields();
+}
+
+portrait.addEventListener('pointerup', (event) => endDrag(event,true));
+portrait.addEventListener('pointercancel', (event) => endDrag(event,false));
+portrait.addEventListener('lostpointercapture', (event) => endDrag(event,false));
+for (const handle of portrait.querySelectorAll('.corner')) {
+  handle.addEventListener('keydown', (event) => {
+    const offsets = {ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]};
+    if (!offsets[event.key] || busy || beforeMode) return;
+    event.preventDefault();
+    const [x,y,w,h] = numbers();
+    const right = handle.dataset.corner.endsWith('e');
+    const bottom = handle.dataset.corner.startsWith('s');
+    const [dx,dy] = offsets[event.key];
+    const values = [x+(right ? 0 : dx),y+(bottom ? 0 : dy),w+(right ? dx : -dx),h+(bottom ? dy : -dy)];
+    $('coordinates').querySelectorAll('input').forEach((input,i) => {input.value=rounded(values[i]);});
+    drawSelection(true);
+  });
 }
 $('move').addEventListener('keydown', (event) => {
   const directions = {ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowDown: [0, 1]};
-  if (!directions[event.key] || busy) return;
+  if (!directions[event.key] || busy || beforeMode) return;
   event.preventDefault();
   const step = sourceMode ? 1 : 10;
   const [x, y] = directions[event.key];

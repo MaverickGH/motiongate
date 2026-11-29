@@ -72,3 +72,17 @@ form, .fields { margin-top: 10px; }
 .phrase-row label { flex: 1 0 105px; }
 .phrase-row button { font-size: 12px; padding-inline: 8px; }
 .issues .allow-face { width: auto; margin-top: -2px; color: var(--mint); min-height: 29px; }
+
+.viewer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
+.viewer-actions button { font-size: 12px; padding: 5px 8px; min-height: 31px; }
+.portrait { touch-action: none; }
+.portrait[data-draggable=true] { cursor: grab; }
+.portrait[data-dragging=true] { cursor: grabbing; }
+.selection .corner { box-sizing: content-box; right: auto; top: auto; min-height: 0; width: 9px; height: 9px; padding: 0; border: 5px solid transparent; background: linear-gradient(var(--coral),var(--coral)) padding-box; }
+.corner[data-corner=nw] { left: -8px; top: -8px; cursor: nwse-resize; }
+.corner[data-corner=ne] { right: -8px; top: -8px; cursor: nesw-resize; }
+.corner[data-corner=sw] { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.corner[data-corner=se] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.selection #move { right: 15px; }
+.view-label { position: absolute; top: 9px; left: 9px; background: #11161d; color: #fff9ed; padding: 6px 8px; border: 1px solid var(--edge); font-size: 12px; }
+@media (max-width: 440px) { .viewer-top { align-items: flex-start; flex-direction: column; } .viewer-actions { justify-content: flex-start; } }

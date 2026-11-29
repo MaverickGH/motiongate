@@ -5,7 +5,7 @@ A Claude Code plugin marketplace with two complementary tools for making video *
 | Plugin | What it does | Stack |
 |---|---|---|
 | **`motiongate`** | Generates short animations **entirely from code** — one deterministic `<canvas>` drawn frame by frame, rendered to MP4. Explainers, histories, motion-graphics intros. | Node · Playwright · ffmpeg |
-| **`motiongate-vfx`** (Legion VFX Suite 2.5) | Adds graphics **over real footage** — 16 effect types, person-mask compositing, reference-motion, and large CAPS captions timed from a transcript. | Python 3.12 · ffmpeg |
+| **`motiongate-vfx`** (Legion VFX Suite 2.6) | Adds graphics **over real footage** — 16 effect types, person-mask compositing, reference-motion, and large CAPS captions timed from a transcript. | Python 3.12 · ffmpeg |
 
 Both are deterministic and self-reviewing: a program draws every frame, so **text is crisp, numbers are right, and the same input always gives the same video**. By **MaverickGH**. MIT.
 
@@ -69,7 +69,7 @@ python skills/motiongate-legion-vfx/scripts/reference_motion.py --demo \
   --captions examples/gallery-captions.json --width 720 --output showcase.mp4
 ```
 
-The [local preview editor](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md) splits, merges and retimes CAPS while preserving word timestamps. It also edits crops and panels, checks presenter headroom and face overlap, and re-renders four-second windows.
+The [local preview editor](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md) splits, merges and retimes CAPS while preserving word timestamps. Select, drag or resize panels in the preview, undo saved changes, and compare two versions at the same timecode. The editor checks headroom and face overlap and re-renders four-second windows.
 
 Release 2.3 introduced a tool to compare two or three cuts of the same beat with matching audio and frames. It added a fixed presenter crop for split shots, per-scene caption placement, and large marks on a perspective orbit.
 
@@ -101,7 +101,7 @@ Approve cheap things before spending minutes on a render:
 plugins/
   motiongate/                       JS procedural animation (Claude Code plugin)
     skills/motiongate/{SKILL.md,kit,styles,tools,examples}
-  motiongate-vfx/                   Python VFX suite (Legion VFX Suite 2.5)
+  motiongate-vfx/                   Python VFX suite (Legion VFX Suite 2.6)
     skills/motiongate-legion-vfx/   16 effects, person-mask, reference-motion, render backend
     skills/motiongate-caps-subtitles/  CAPS captions from a transcript
     presets/ · references/ · examples/

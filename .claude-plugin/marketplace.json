@@ -13,7 +13,7 @@
     {
       "name": "motiongate-vfx",
       "source": "./plugins/motiongate-vfx",
-      "description": "Legion VFX Suite 2.5: Ruby preview editor, subtitle segmentation, headroom and face-overlap checks. Python + FFmpeg."
+      "description": "Legion VFX Suite 2.6: Ruby preview editor with direct panel editing, undo, comparison and visual checks. Python + FFmpeg."
     }
   ]
 }

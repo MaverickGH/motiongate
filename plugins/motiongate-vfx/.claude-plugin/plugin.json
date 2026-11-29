@@ -1,8 +1,8 @@
 {
   "name": "motiongate-vfx",
   "displayName": "MotionGate · Legion VFX Suite",
-  "description": "Edit and split CAPS, crop and panels in local Ruby previews, check headroom and vertical guides, and composite VFX over real footage. Python + FFmpeg.",
-  "version": "2.5.0",
+  "description": "Select, move and resize panels in the Ruby preview editor, undo edits, compare frames, and work with timed CAPS and visual checks. Python + FFmpeg.",
+  "version": "2.6.0",
   "author": {
     "name": "MaverickGH"
   },

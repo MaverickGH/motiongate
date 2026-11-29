@@ -60,6 +60,14 @@ class PreviewProjectTest < Minitest::Test
       assert_raises(MotionGate::Conflict) { project.edit(0, edit) }
       assert_equal edit.fetch('crop'), MotionGate::PreviewProject.new(options, dir)
                                                               .sidecar('timeline').fetch('source_crops').first.fetch('crop')
+      prior = project.preview(0, 'before')
+      assert_equal original.fetch('key'), prior.fetch('key')
+      assert_equal true, prior.fetch('cached')
+      assert_equal false, same_tail.fetch('has_before')
+      assert_equal 2, project.undo(1).fetch('revision')
+      assert_equal original.fetch('key'), project.preview(0).fetch('key')
+      assert_raises(MotionGate::Conflict) { project.undo(1) }
+      assert_raises(MotionGate::InvalidEdit) { project.preview(0, 'before') }
     end
   end
 end
