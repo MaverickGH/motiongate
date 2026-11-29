@@ -355,3 +355,12 @@ button.vfx-key:disabled { cursor: default; }
 .reference-interval[data-kind=zoom] { background: #aee0eb; }
 .reference-interval[data-kind=phone], .reference-interval[data-kind=panel] { background: #e5a1d6; }
 .phone-order .phone-replacement { grid-column: 1 / -1; }
+
+.look-fields { margin-block: 12px; }
+.look-fields .fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.look-fields .apply { margin-top: 8px; }
+.look-swatches { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; margin-block: 8px; }
+.look-swatches input { display: block; width: 100%; min-width: 0; height: 28px; padding: 2px; cursor: pointer; }
+.workspace-inspector .workspace-tabs button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; }
+#capsHandle { position: absolute; z-index: 8; padding: 0; border: 1px solid var(--coral); background: transparent; border-radius: 4px; cursor: ns-resize; touch-action: none; }
+#capsHandle:hover, #capsHandle:focus-visible { background: #ff655920; }

@@ -2,7 +2,7 @@
 import re
 from math import ceil, floor
 from font_roles import load_named_font
-from PIL import Image,ImageDraw,ImageFont
+from PIL import Image,ImageColor,ImageDraw,ImageFont
 
 FUNCTION_WORDS=set('В НА С К ПО ИЗ ДЛЯ ПРИ БЕЗ ОТ ОБ О У ДО ЗА НАД ПОД И ИЛИ НО А НЕ'.split())
 PROTECTED={('DOCKER','DESKTOP'),('DOCKER','COMPOSE'),('OPEN','SOURCE'),('APPLE','SILICON')}
@@ -12,7 +12,7 @@ def normalize(word):return re.sub(r'[^\w-]','',word.upper())
 class CaptionRenderer:
     def __init__(self,w,h,font_path,config=None):
         self.w,self.h=w,h;self.s=w/1080;self.font_path=font_path;self.fonts={};self.layouts={}
-        self.cfg={'size':96,'min_size':84,'max_width':900,'bottom':1690,'line_gap':12,'padding_x':24,'padding_y':16,'style':'editorial','highlight':'word','text':'#fff9ed','accent':'#ff6559','plate_alpha':225}
+        self.cfg={'size':96,'min_size':84,'max_width':900,'bottom':1690,'line_gap':12,'padding_x':24,'padding_y':16,'style':'editorial','highlight':'word','text':'#fff9ed','accent':'#ff6559','plate_alpha':225,'plate_color':'#0c0e13'}
         self.cfg.update(config or {})
         if not 0<self.cfg['min_size']<=self.cfg['size']:raise ValueError('Caption minimum size must be positive and no larger than target size')
         if self.cfg['max_width']<=0:raise ValueError('Caption width must be positive')
@@ -71,8 +71,9 @@ class CaptionRenderer:
         size=data['font_size'];f=self.font(size);style=self.cfg['style'];accent=self.cfg['accent'];cream=self.cfg['text'];s=self.s
         layer=Image.new('RGBA',img.size);d=ImageDraw.Draw(layer)
         if style in ('editorial','glass'):
+            plate = ImageColor.getrgb(self.cfg['plate_color']) + (self.cfg['plate_alpha'],)
             for line in data['lines']:
-                box=line['box'];d.rounded_rectangle(box,radius=17*s,fill=(12,14,19,self.cfg['plate_alpha']))
+                box=line['box'];d.rounded_rectangle(box,radius=17*s,fill=plate)
                 if style=='glass':d.rounded_rectangle(box,radius=17*s,outline=(230,234,240,70),width=max(1,round(s)))
         stretch=data['stretch']
         space=f.getlength(' ')*stretch

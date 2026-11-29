@@ -66,6 +66,30 @@ def crop_source(image, crop):
 def resample_for(image):
     return Image.Resampling.BILINEAR if image.mode == 'L' else Image.Resampling.LANCZOS
 
+def color_matrix(settings):
+    if settings is None:
+        return None
+    bounds = {'exposure': (-45,45), 'contrast': (.65,1.55), 'saturation': (.4,1.8),
+              'warmth': (-30,30), 'tint': (-25,25)}
+    if not isinstance(settings,dict) or any(
+        type(settings.get(key)) not in (int,float) or not low<=settings[key]<=high
+        for key,(low,high) in bounds.items()
+    ):
+        raise ValueError('Invalid color grade')
+    exposure,contrast,saturation,warmth,tint = (settings[key] for key in bounds)
+    if (exposure,contrast,saturation,warmth,tint)==(0,1,1,0,0):
+        return None
+    luma = (.2126,.7152,.0722)
+    bias = (warmth,tint,-warmth)
+    offset = 128*(1-contrast)+exposure-sum(w*v for w,v in zip(luma,bias))
+    matrix = []
+    for channel in range(3):
+        matrix.extend((contrast-saturation)*weight+(saturation if channel==j else 0)
+                      for j,weight in enumerate(luma))
+        matrix.append(offset+bias[channel])
+    return tuple(matrix)
+
+
 def demo_stage(w,h,t,brand,label=None):
     img=Image.new('RGB',(w,h),'#14171e');d=ImageDraw.Draw(img);s=w/1080
     if label:
@@ -92,8 +116,14 @@ def main():
     validate_font_roles(roles)
     caption_cfg=dict(cfg.get('captions',{}))
     if 'caption' in roles:caption_cfg['font_role']=roles['caption']
+    if 'caption_look' in data:
+        caption_cfg.update(data['caption_look'])
+        validate_font_roles({'caption':caption_cfg['font_role']})
+    grade = color_matrix(data.get('color_grade'))
     if a.caption_style:caption_cfg['style']=a.caption_style
     if a.caption_size:caption_cfg['size']=a.caption_size
+    if 'caption_look' in data:
+        caption_cfg['min_size']=min(caption_cfg.get('min_size',84),caption_cfg.get('size',96))
     captions=json.loads(Path(a.captions).read_text()) if a.captions else []
     audio={} if a.ignore_source_audio else data.get('source_audio',{})
     if not isinstance(audio,dict):
@@ -170,6 +200,8 @@ def main():
                 raw=source.stdout.read(w*h*3);rawmask=masks.stdout.read(w*h)
                 if len(raw)!=w*h*3 or len(rawmask)!=w*h:raise RuntimeError(f'Source/matte EOF at frame {i}/{count}')
                 original=Image.frombytes('RGB',(w,h),raw);mask=Image.frombytes('L',(w,h),rawmask)
+            if grade is not None:
+                original=original.convert('RGB',grade)
             active=sorted(((index,e) for index,e in enumerate(effects) if e['start']<=t<e['end']),
                           key=lambda indexed:indexed[1].get('z_index',0));back=front=None
             stage_active=any(e['type']=='browser' and e.get('variant')=='presenter-stage' for _,e in active)

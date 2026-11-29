@@ -134,6 +134,8 @@ module MotionGate
         raise InvalidEdit, 'Ожидается объект правки' unless edit.is_a?(Hash)
 
         json(response, 200, @project.edit(data.fetch('revision'), edit))
+      when '/api/reference/color'
+        json(response, 200, @project.match_color(data.fetch('revision'), data.fetch('color')))
       when '/api/reference/plan'
         json(response, 200, @project.reference_plan(data.fetch('revision'), data))
       when '/api/audio-analysis'

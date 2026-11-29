@@ -8,6 +8,8 @@ MotionGate combines a **local Ruby editor for vertical footage** with a **proced
 
 ## Edit a vertical video
 
+Version 3.0 matches reference color and estimates the style of burned-in CAPS. Edit the grade and shared caption style alongside the preview, or drag a visible caption vertically to adjust that cue.
+
 Version 2.9 adds a VFX keyframe lane with direct retiming, Alt/Option-drag duplication and adjustable outgoing easing. The Reference tab suggests shot cuts, dips through black or white, zooms and rectangular inserts. Apply selected suggestions, then adjust the resulting clips, effects and keys on the timeline.
 
 - **Timeline.** Trim clip edges to the frame, reorder clips by dragging, and snap to the playhead, cuts or CAPS boundaries. Video, captions, VFX and audio share one ruler.
@@ -39,7 +41,7 @@ ruby skills/motiongate-legion-vfx/scripts/preview_editor.rb \
   --project motiongate-demo.json
 ```
 
-For reference zoom and graphic analysis, use a Python environment where `import cv2` works. If OpenCV is absent, install `opencv-python-headless` in that environment.
+For reference zoom, graphic and burned-in CAPS analysis, use a Python environment where `import cv2` works. If OpenCV is absent, install `opencv-python-headless` in that environment.
 
 The editor opens in a browser on `127.0.0.1:8794`. Press **Space** to play or pause, **← / →** to step a frame, and **S** to split the selected clip at the playhead. To open an existing project, pass its JSON to `--project`. See the [editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md) for custom footage, autosave recovery and ZIP projects.
 

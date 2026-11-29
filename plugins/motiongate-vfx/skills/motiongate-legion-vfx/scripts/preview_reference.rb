@@ -69,7 +69,11 @@ module MotionGate
                                                       path, demuxer, width.to_s, height.to_s, duration.to_s)
       raise RenderFailure, "Не удалось разобрать движение: #{diagnostic}" unless status.success?
 
-      JSON.parse(analyzed).merge('duration' => duration, 'width' => width, 'height' => height, 'candidates' => candidates)
+      look, diagnostic, status = Open3.capture3(@python, File.join(__dir__, 'reference_look.py'),
+                                                  path, demuxer, width.to_s, height.to_s, duration.to_s)
+      raise RenderFailure, "Не удалось разобрать цвет и CAPS: #{diagnostic}" unless status.success?
+
+      JSON.parse(analyzed).merge('look' => JSON.parse(look), 'duration' => duration, 'width' => width, 'height' => height, 'candidates' => candidates)
     end
   end
 end

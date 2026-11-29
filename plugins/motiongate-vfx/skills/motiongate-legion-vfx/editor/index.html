@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 2.9 · Редактор превью</title>
+  <title>MotionGate 3.0 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.9</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.0</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -70,6 +70,13 @@
     <div id="referenceResult" hidden>
       <video id="referenceVideo" controls playsinline preload="metadata" aria-label="Превью референса"></video>
       <p id="referencePreviewError" class="quiet" hidden>Браузер не воспроизводит этот формат. Список склеек доступен.</p>
+      <fieldset id="referenceLook" class="showcaseGroup look-fields">
+        <legend>Цвет и стиль CAPS</legend>
+        <label class="head-toggle"><input id="takeColor" type="checkbox"> Цвет видео</label>
+        <label class="head-toggle"><input id="takeCaps" type="checkbox"> Оформление CAPS</label>
+        <p id="referenceLookStatus" class="quiet" aria-live="polite"></p>
+        <button id="applyReferenceLook" class="apply" type="button" disabled>Применить оформление</button>
+      </fieldset>
       <label>Чувствительность <input id="referenceSensitivity" type="range" min="0.10" max="0.65" step="0.01" value="0.57"></label>
       <form id="referenceManual" class="reference-manual">
         <label>Склейка, с <input id="referenceSeconds" type="number" min="0.01" step="any" required></label>
@@ -118,6 +125,7 @@
           <video id="preview" playsinline preload="auto" aria-label="Собранное превью"></video>
           <video id="source" playsinline muted preload="none" aria-label="Исходный кадр для кропа" hidden></video>
           <div id="safe" class="safe" aria-hidden="true"></div>
+          <button id="capsHandle" type="button" aria-label="Переместить реплику CAPS по вертикали" title="Перетащите или используйте ↑ / ↓" hidden></button>
           <div id="headBox" class="head-box" aria-hidden="true" hidden></div>
           <span class="view-label" id="viewLabel" hidden>До правки</span>
           <div id="keyAnchor" class="key-anchor" aria-hidden="true" hidden></div>
@@ -148,6 +156,7 @@
         <button type="button" id="tab-clip" role="tab" aria-controls="scope-clip" aria-selected="true" data-workspace-tab="clip">Клип</button>
         <button type="button" id="tab-caps" role="tab" aria-controls="scope-caps" aria-selected="false" data-workspace-tab="caps">CAPS</button>
         <button type="button" id="tab-effect" role="tab" aria-controls="scope-effect" aria-selected="false" data-workspace-tab="effect">VFX</button>
+        <button type="button" id="tab-look" role="tab" aria-controls="scope-look" aria-selected="false" data-workspace-tab="look">Цвет</button>
         <button type="button" id="tab-audio" role="tab" aria-controls="scope-audio" aria-selected="false" data-workspace-tab="audio">Звук</button>
         <button type="button" id="tab-check" role="tab" aria-controls="scope-check" aria-selected="false" data-workspace-tab="check">Проверка</button>
       </div>
@@ -156,9 +165,49 @@
   <p id="clipInspectorEmpty" class="quiet">Выберите клип на таймлайне.</p>
   <fieldset id="clipInspector" class="showcaseGroup"><ol id="clipList" class="media-list"></ol></fieldset>
 </section></div>
+<div id="scope-look" class="workspace-pane" role="tabpanel" aria-labelledby="tab-look" hidden>
+  <section>
+    <h2>Цвет видео</h2>
+    <form id="gradeForm" class="look-fields">
+      <fieldset id="gradeFields" class="showcaseGroup">
+        <div class="fields">
+          <label>Яркость <input name="exposure" type="number" min="-45" max="45" step="any" required></label>
+          <label>Контраст <input name="contrast" type="number" min="0.65" max="1.55" step="any" required></label>
+          <label>Насыщенность <input name="saturation" type="number" min="0.4" max="1.8" step="any" required></label>
+          <label>Теплота <input name="warmth" type="number" min="-30" max="30" step="any" required></label>
+          <label>Оттенок <input name="tint" type="number" min="-25" max="25" step="any" required></label>
+        </div>
+        <button class="apply">Применить цвет</button>
+        <button id="neutralGrade" type="button">Нейтральный цвет</button>
+      </fieldset>
+    </form>
+  </section>
+</div>
 <div id="scope-caps" class="workspace-pane" role="tabpanel" aria-labelledby="tab-caps" hidden>
       <section>
         <h2>Субтитры CAPS</h2>
+        <form id="capsLookForm" class="look-fields">
+          <fieldset id="capsLookFields" class="showcaseGroup">
+            <legend>Общий стиль</legend>
+            <div class="fields">
+              <label>Оформление
+                <select name="style"><option value="editorial">Плашка</option><option value="glass">Плашка с контуром</option><option value="punch">Акцент под словом</option><option value="outline">Контур текста</option></select>
+              </label>
+              <label>Шрифт
+                <select name="font_role"><option value="ubuntu-bold">Ubuntu Bold</option><option value="geist-bold">Geist Bold</option><option value="inter-bold">Inter Bold</option><option value="inter-black">Inter Black</option></select>
+              </label>
+              <label>Кегль <input name="size" type="number" min="56" max="150" required></label>
+              <label>Нижняя граница, px <input name="bottom" type="number" min="240" max="1920" required></label>
+            </div>
+            <div class="look-swatches">
+              <label>Текст <input name="text" type="color"></label>
+              <label>Акцент <input name="accent" type="color"></label>
+              <label>Плашка <input name="plate_color" type="color"></label>
+            </div>
+            <label>Непрозрачность плашки, % <input name="plate_alpha" type="number" min="0" max="100" required></label>
+            <button class="apply">Применить стиль CAPS</button>
+          </fieldset>
+        </form>
         <label for="cue">Реплика</label>
         <select id="cue"></select>
         <form id="caption" hidden>

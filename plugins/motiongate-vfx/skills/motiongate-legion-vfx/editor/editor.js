@@ -62,6 +62,8 @@ function setBusy(value) {
   }
   syncKeyActions();
   $('redo').disabled = value || !project?.redo_available;
+  $('gradeFields').disabled = value || beforeMode;
+  $('capsLookFields').disabled = value || beforeMode;
   $('clipTools').disabled = value || beforeMode;
   $('clipInspector').disabled = value || beforeMode;
   $('audioTools').disabled = value || beforeMode;
@@ -75,6 +77,7 @@ function setBusy(value) {
   $('compare').disabled = value || !current?.has_before;
   trimButtons();
   referenceControls();
+  drawCapsHandle();
 }
 
 async function run(work) {
@@ -574,6 +577,7 @@ function drawHead() {
 
 function drawSelection(draft = false) {
   drawHead();
+  drawCapsHandle();
   const selected = layerSelection();
   const node = $('selection');
   if (beforeMode || !selected?.item) {
@@ -718,6 +722,7 @@ function workspaceTab(name, focus = false) {
     $(peer.getAttribute('aria-controls')).hidden = !active;
   }
   if (focus) tab.focus();
+  drawCapsHandle();
   drawReferenceMarks();
 }
 
@@ -1240,6 +1245,11 @@ const referenceKinds = {'dip-dark':'Через чёрный', 'dip-light':'Че�
   zoom:'Зум', phone:'Вертикальная карточка', panel:'Графическая плашка'};
 
 function referenceControls() {
+  for (const [id,key] of [['takeColor','color'],['takeCaps','caps']]) {
+    $(id).disabled = busy || beforeMode || !reference?.look?.[key];
+  }
+  $('applyReferenceLook').disabled = busy || beforeMode ||
+    !['takeColor','takeCaps'].some(id => $(id).checked && !$(id).disabled);
   $('scanReference').disabled = busy || !project;
   $('applyReference').disabled = busy || beforeMode || referencePlan?.revision !== project?.revision ||
     !(referencePlan?.frames.length || referencePlan?.effects.length);
@@ -1390,7 +1400,7 @@ $('referenceUpload').addEventListener('submit', (event) => {
   const file = $('referenceFile').files[0];
   run(async () => {
     const label = $('referenceStatus');
-    label.textContent = 'Разбираю склейки, движение и графику…';
+    label.textContent = 'Разбираю склейки, движение, цвет и CAPS…';
     try {
       const analyzed = await uploadMedia(file, '/api/reference/scan');
       if (referenceVideo.src.startsWith('blob:')) URL.revokeObjectURL(referenceVideo.src);
@@ -1399,6 +1409,14 @@ $('referenceUpload').addEventListener('submit', (event) => {
       referenceVideo.src = URL.createObjectURL(file);
       reference = {...analyzed, manual:[], excluded:new Set(), excludedEvents:new Set()};
       $('referenceScreens').value = '';
+      $('takeColor').checked = Boolean(reference.look?.color);
+      $('takeCaps').checked = Boolean(reference.look?.caps);
+      const caps = reference.look?.caps;
+      $('referenceLookStatus').textContent = [
+        reference.look?.color ? 'Цвет измерен.' : 'Цвет не удалось измерить.',
+        caps ? `CAPS · ${caps.style === 'editorial' ? 'плашка' : 'контур'} · ${caps.size} px · ${caps.text} / ${caps.accent}.` :
+          'Устойчивые CAPS в кадре не найдены.'
+      ].join(' ');
       $('referenceResult').hidden = false;
       $('referenceSeconds').max = Math.max(.01, Math.floor((reference.duration-.001)*100)/100);
       label.textContent = `${clock(reference.duration)} · ${reference.width} × ${reference.height}` +
@@ -1448,6 +1466,21 @@ $('applyReference').addEventListener('click', () => {
     $('referenceStatus').textContent = `Добавлено склеек: ${frames.length}, приёмов: ${effects.length}. Можно отменить одним действием.`;
   });
 });
+
+for (const id of ['takeColor','takeCaps']) $(id).addEventListener('change',referenceControls);
+$('applyReferenceLook').addEventListener('click', () => run(async () => {
+  const takeColor = $('takeColor').checked && reference.look?.color;
+  const takeCaps = $('takeCaps').checked && reference.look?.caps;
+  const look = {};
+  if (takeColor) {
+    const result = await api('/api/reference/color', {revision:project.revision,color:takeColor});
+    if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
+    look.color_grade = result.grade;
+  }
+  if (takeCaps) look.caption_look = {...capsSettings(),...takeCaps};
+  workspaceTab(takeCaps ? 'caps' : 'look');
+  await commit({kind:'project-look',look},takeCaps ? captionPreviewTime() : time);
+}));
 
 function clipRow(clip, index, offset) {
   const row = document.createElement('li');
@@ -2191,6 +2224,7 @@ function updateCounter() {
 function updatePlay() {
   $('playLabel').textContent = video.paused ? 'Смотреть' : 'Пауза';
   $('play').dataset.playing = String(!video.paused);
+  drawCapsHandle();
 }
 
 async function seek(seconds, refresh = false) {
@@ -2219,6 +2253,7 @@ async function seek(seconds, refresh = false) {
   if (refresh || !$('timelineTracks').dataset.ready) {
     syncTimeline();
     syncAudio();
+    syncLookForms();
     syncProjectTools();
     if (project.recovered && !recoverNoticeShown) {
       $('projectTools').open = true;
@@ -2304,6 +2339,118 @@ async function commit(edit, at = time, endpoint = '/api/edit', input = {}) {
   }
   message(`Сохранено · ${$('status').textContent}`);
 }
+
+const neutralGrade = {exposure:0,contrast:1,saturation:1,warmth:0,tint:0};
+const defaultCaps = {style:'editorial',font_role:'ubuntu-bold',size:96,bottom:1690,
+  text:'#fff9ed',accent:'#ff6559',plate_color:'#0c0e13',plate_alpha:225};
+
+function capsSettings() {
+  const config = project.look_defaults || {};
+  const settings = {...defaultCaps,...config.captions};
+  if (config.fonts?.caption) settings.font_role = config.fonts.caption;
+  if (!Array.from($('capsLookForm').elements.font_role.options).some(option => option.value === settings.font_role)) {
+    settings.font_role = defaultCaps.font_role;
+  }
+  for (const key of Object.keys(defaultCaps)) {
+    if (typeof defaultCaps[key] === 'string' && defaultCaps[key].startsWith('#') &&
+        !/^#[0-9a-f]{6}$/i.test(settings[key])) settings[key] = defaultCaps[key];
+  }
+  return Object.fromEntries(Object.keys(defaultCaps).map(key => [key,
+    project.timeline.caption_look?.[key] ?? settings[key]]));
+}
+
+function syncLookForms() {
+  const grade = project.timeline.color_grade || neutralGrade;
+  for (const key of Object.keys(neutralGrade)) $('gradeForm').elements[key].value = grade[key] ?? neutralGrade[key];
+  for (const [key,value] of Object.entries(capsSettings())) {
+    $('capsLookForm').elements[key].value = key === 'plate_alpha' ? Math.round(value*100/255) : value;
+  }
+}
+
+function captionPreviewTime() {
+  if (visibleCaps()) return time;
+  const candidates = project.captions.map(cue => ({
+    frameTime:Math.ceil(cue.start*project.fps-1e-6)/project.fps, end:cue.end
+  })).filter(cue => cue.frameTime < cue.end);
+  return (candidates.find(cue => cue.frameTime >= time) || candidates[0])?.frameTime ?? time;
+}
+
+$('gradeForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const color_grade = Object.fromEntries(Object.keys(neutralGrade).map(key =>
+    [key, $('gradeForm').elements[key].valueAsNumber]));
+  run(() => commit({kind:'project-look', look:{color_grade}}));
+});
+$('neutralGrade').addEventListener('click', () =>
+  run(() => commit({kind:'project-look',look:{color_grade:neutralGrade}})));
+$('capsLookForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const fields = $('capsLookForm').elements;
+  const caption_look = Object.fromEntries(Object.keys(defaultCaps).map(key =>
+    [key, typeof defaultCaps[key] === 'number' ? fields[key].valueAsNumber : fields[key].value]));
+  const oldAlpha = capsSettings().plate_alpha;
+  caption_look.plate_alpha = caption_look.plate_alpha === Math.round(oldAlpha*100/255) ?
+    oldAlpha : Math.round(caption_look.plate_alpha*255/100);
+  run(() => commit({kind:'project-look',look:{caption_look}},captionPreviewTime()));
+});
+
+let capsDrag;
+const capsHandle = $('capsHandle');
+function visibleCaps() {
+  return activeItems().find(item => item.id.startsWith('caption:'));
+}
+function drawCapsHandle() {
+  const item = visibleCaps();
+  const show = !busy && !beforeMode && !sourceMode && video.paused && item &&
+    $('tab-caps').getAttribute('aria-selected') === 'true';
+  $('capsHandle').hidden = !show;
+  if (show && !capsDrag) place($('capsHandle'),item.bounds);
+}
+function moveVisibleCaps(bottom) {
+  const id = visibleCaps()?.id;
+  const index = project.captions.findIndex(cue => `caption:${cue.start.toFixed(6)}` === id);
+  if (index < 0) return;
+  $('cue').value = String(index);
+  run(() => commit({kind:'caption-position',index,bottom:Math.round(bottom)}));
+}
+function limitCapsBottom(box,bottom) {
+  return Math.min(1920,Math.max(240,box[3]-box[1]+8,bottom));
+}
+capsHandle.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || !event.isPrimary || busy) return;
+  event.stopPropagation();
+  const box = visibleCaps()?.bounds;
+  if (!box) return;
+  capsDrag = {box, start:inDesign(event)[1], bottom:box[3]};
+  capsHandle.setPointerCapture(event.pointerId);
+});
+capsHandle.addEventListener('pointermove', event => {
+  if (!capsDrag || !capsHandle.hasPointerCapture(event.pointerId)) return;
+  event.stopPropagation();
+  const {box,start} = capsDrag;
+  capsDrag.bottom = limitCapsBottom(box,box[3]+inDesign(event)[1]-start);
+  place(capsHandle,box.map((value,index) => index%2 ? value+capsDrag.bottom-box[3] : value));
+});
+capsHandle.addEventListener('pointerup', event => {
+  if (!capsDrag) return;
+  event.stopPropagation();
+  const {box,bottom} = capsDrag;
+  capsDrag = null;
+  if (Math.abs(bottom-box[3]) >= 1) moveVisibleCaps(bottom);
+  else drawCapsHandle();
+});
+capsHandle.addEventListener('lostpointercapture', () => {
+  capsDrag = null;
+  drawCapsHandle();
+});
+capsHandle.addEventListener('keydown', event => {
+  if (!['ArrowUp','ArrowDown'].includes(event.key) || busy) return;
+  const box = visibleCaps()?.bounds;
+  if (!box) return;
+  event.preventDefault();
+  const delta = (event.shiftKey ? 32 : 8)*(event.key === 'ArrowUp' ? -1 : 1);
+  moveVisibleCaps(limitCapsBottom(box,box[3]+delta));
+});
 
 $('caption').addEventListener('submit', (event) => {
   event.preventDefault();

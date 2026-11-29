@@ -6,6 +6,7 @@ require 'json'
 require 'open3'
 require 'tmpdir'
 require_relative 'preview_assets'
+require_relative 'preview_look'
 require_relative 'preview_timeline'
 require_relative 'preview_export'
 require_relative 'preview_sequence'
@@ -32,6 +33,15 @@ module MotionGate
     def apply
       timeline = @state.fetch('timeline')
       kind = @data.fetch('kind')
+      if kind == 'project-look'
+        timeline.merge!(PreviewLook.look(@data.fetch('look')))
+        return [0, @duration]
+      end
+      if kind == 'caption-position'
+        cue = indexed(@state.fetch('captions'))
+        cue['bottom'] = number(@data.fetch('bottom'), 240, 1920)
+        return cue.values_at('start','end')
+      end
       return caption if kind == 'caption'
       return change_cue(kind) if %w[caption-split caption-merge caption-boundary].include?(kind)
       return face_overlap(timeline) if kind == 'face-overlap'
@@ -419,12 +429,38 @@ module MotionGate
     def state_for_ui
       state, rendered, undo, can_redo = @lock.synchronize { [@state, @rendered, !@history.empty?, !@future.empty?] }
       state.merge('name' => File.basename(@file, '.json'),
+                  'look_defaults' => look_defaults(state.fetch('timeline')),
                   'panel_boxes' => panel_boxes(state.fetch('timeline')),
                   'duration' => @sequence.seconds(@sequence.frame_count(state)), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
                   'profiles' => PROFILES, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
                   'media' => @sequence.view(state), 'sequence_active' => @sequence.active?(state),
                   'image_generation' => @graphic_assets.generation_available?,
                   'recovered' => @recovered, 'checkpoints' => @store.checkpoints)
+    end
+
+    def match_color(revision, color)
+      state = @lock.synchronize do
+        raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
+
+        @state
+      end
+      file = @sequence.conform(state, 270).first
+      if !@sequence.active?(state)
+        raw, _, status = Open3.capture3('ffprobe','-v','error','-select_streams','V:0',
+                                          '-show_entries','stream=width,height','-of','json',file)
+        raise RenderFailure, 'Не удалось прочитать кадр проекта' unless status.success?
+
+        stream = JSON.parse(raw).fetch('streams').first
+        width,height = stream.values_at('width','height')
+      else
+        width,height = [270,480]
+      end
+      seconds = [120,@sequence.seconds(@sequence.frame_count(state))].min
+      raw, diagnostic, status = Open3.capture3(@python, File.join(__dir__, 'reference_look.py'),
+                                                file, '', width.to_s, height.to_s, seconds.to_s, 'color')
+      raise RenderFailure, "Не удалось измерить цвет проекта: #{diagnostic}" unless status.success?
+
+      {'revision' => revision, 'grade' => PreviewLook.match(color, JSON.parse(raw).fetch('color'))}
     end
 
     def reference_plan(revision, data)
@@ -687,6 +723,12 @@ module MotionGate
       raise InvalidEdit, diagnostic.strip unless result.success?
 
       Float(output)
+    end
+
+    def look_defaults(timeline)
+      style = timeline.fetch('style', {})
+      preset = @config ? read_json(@config) : {}
+      %w[captions fonts].to_h { |key| [key, style.fetch(key, {}).merge(preset.fetch(key, {}))] }
     end
 
     def panel_boxes(timeline)
