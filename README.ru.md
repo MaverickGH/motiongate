@@ -2,9 +2,9 @@
 
 MotionGate объединяет **локальный Ruby-редактор вертикального видео** и инструменты Claude Code для процедурной анимации и графики поверх исходного видео.
 
-[English](README.md) · [Релиз 2.9 и ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v2.9.0) · [Руководство редактора](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
+[English](README.md) · [Релиз 3.0 и ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v3.0.0) · [Руководство редактора](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
 
-[![Перенос референса в MotionGate 2.9](docs/images/reference-2.9-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v2.9.0/motiongate-2.9-reference-demo.mp4)
+[![Цвет и CAPS до и после переноса в MotionGate 3.0](docs/images/color-caps-3.0-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v3.0.0/motiongate-3.0-color-caps-demo.mp4)
 
 ## Что можно сделать в редакторе
 

@@ -2,9 +2,9 @@
 
 MotionGate combines a **local Ruby editor for vertical footage** with a **procedural animation plugin for Claude Code**. The editor brings clips, CAPS captions, VFX and audio into one workspace, with frame-accurate trimming and MP4 export.
 
-[Русская версия](README.ru.md) · [Release 2.9](https://github.com/MaverickGH/motiongate/releases/tag/v2.9.0) · [Editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
+[Русская версия](README.ru.md) · [Release 3.0 and ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v3.0.0) · [Editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
 
-[![Reference transfer in MotionGate 2.9](docs/images/reference-2.9-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v2.9.0/motiongate-2.9-reference-demo.mp4)
+[![Before and after reference color and CAPS transfer in MotionGate 3.0](docs/images/color-caps-3.0-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v3.0.0/motiongate-3.0-color-caps-demo.mp4)
 
 ## Edit a vertical video
 
@@ -25,7 +25,7 @@ The 2.9 demo uses real footage and a prepared reference with known edits. The VF
 
 ## Run the bundled example
 
-Use Ruby with WEBrick, Python 3.12, FFmpeg and FFprobe. Clone the repository or download the [skills ZIP](https://github.com/MaverickGH/motiongate/releases/download/v2.9.0/motiongate-vfx-suite-2.9.zip). Run these commands from `plugins/motiongate-vfx` in the clone or from the extracted kit root.
+Use Ruby with WEBrick, Python 3.12, FFmpeg and FFprobe. Clone the repository or download the [skills ZIP](https://github.com/MaverickGH/motiongate/releases/download/v3.0.0/motiongate-vfx-suite-3.0.zip). Run these commands from `plugins/motiongate-vfx` in the clone or from the extracted kit root.
 
 ```bash
 gem install webrick
