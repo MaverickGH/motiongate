@@ -1,5 +1,30 @@
 {
   "ubuntu_bold": "https://raw.githubusercontent.com/google/fonts/main/ufl/ubuntu/Ubuntu-Bold.ttf",
   "ubuntu_mono": "https://raw.githubusercontent.com/google/fonts/main/ufl/ubuntumono/UbuntuMono-Regular.ttf",
-  "license": "UFL.txt"
+  "license": "UFL.txt",
+  "fonts/Geist-Bold.ttf": {
+    "source": "https://github.com/nexu-io/openmotion/blob/1d5a15875969f6bd0b5f7e595fd34402e0333f33/library/components/showcase/glass-shard-title/assets/fonts/Geist-Bold.ttf",
+    "license": "fonts/Geist-OFL.txt"
+  },
+  "fonts/Geist-Regular.ttf": {
+    "source": "https://github.com/nexu-io/openmotion/blob/1d5a15875969f6bd0b5f7e595fd34402e0333f33/library/components/showcase/glass-shard-title/assets/fonts/Geist-Regular.ttf",
+    "license": "fonts/Geist-OFL.txt"
+  },
+  "fonts/IBMPlexMono-Regular.ttf": {
+    "source": "https://github.com/nexu-io/openmotion/blob/1d5a15875969f6bd0b5f7e595fd34402e0333f33/packages/design-system/fonts/IBMPlexMono-Regular.ttf",
+    "license": "fonts/IBM-Plex-Mono-OFL.txt"
+  },
+  "fonts/AlbertSans-VariableFont_wght.ttf": {
+    "source": "https://github.com/nexu-io/openmotion/blob/1d5a15875969f6bd0b5f7e595fd34402e0333f33/packages/design-system/fonts/AlbertSans-VariableFont_wght.ttf",
+    "license": "fonts/Albert-Sans-OFL.txt"
+  },
+  "fonts/Inter-Variable.ttf": {
+    "source": "https://github.com/google/fonts/blob/06bfe0d62a98375cb09c942fa18e68bd32cff057/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+    "license": "fonts/Inter-OFL.txt"
+  },
+  "fonts/Anton-Regular.ttf": {
+    "source": "https://github.com/motiontemplates/385712/tree/9dfbe7d7c6a6d4aa03f6f8e2f2285e631099faae",
+    "original_archive_path": "core/fonts/Anton-Regular.ttf",
+    "license": "fonts/OFL-Anton.txt"
+  }
 }

@@ -13,7 +13,7 @@
     {
       "name": "motiongate-vfx",
       "source": "./plugins/motiongate-vfx",
-      "description": "Legion VFX Suite: add graphics over real footage — 16 effect types (glass, orbit, terminal, metrics, diagram, comparison, kinetic…), person-mask compositing, reference-motion, and large CAPS captions timed from a Whisper transcript. Python backend + ffmpeg."
+      "description": "Legion VFX Suite 2.3: A/B edit previews, fixed presenter framing, large perspective emblems and CAPS subtitles. Python + FFmpeg."
     }
   ]
 }

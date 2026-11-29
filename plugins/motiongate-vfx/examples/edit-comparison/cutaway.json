@@ -1,0 +1,32 @@
+{
+  "style": {
+    "captions": {
+      "size": 96,
+      "bottom": 1650,
+      "style": "editorial"
+    }
+  },
+  "effects": [
+    {
+      "type": "browser",
+      "start": 0.48,
+      "end": 4.3,
+      "title": "Две стадии выпуска",
+      "source_label": "ДЕМОНСТРАЦИЯ",
+      "full_stage": true,
+      "box": [
+        54,
+        154,
+        1026,
+        1294
+      ],
+      "shots": [
+        {
+          "at": 0.48,
+          "image": "diagram.png",
+          "label": "Проверка и публикация"
+        }
+      ]
+    }
+  ]
+}

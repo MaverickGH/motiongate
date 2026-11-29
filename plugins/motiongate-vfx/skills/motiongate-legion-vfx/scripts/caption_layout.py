@@ -1,5 +1,6 @@
 """Large, measured, two-line CAPS captions; coordinates use a 1080-wide stage."""
 import re
+from font_roles import load_named_font
 from PIL import Image,ImageDraw,ImageFont
 
 FUNCTION_WORDS=set('В НА С К ПО ИЗ ДЛЯ ПРИ БЕЗ ОТ ОБ О У ДО ЗА НАД ПОД И ИЛИ НО А НЕ'.split())
@@ -16,11 +17,14 @@ class CaptionRenderer:
         if self.cfg['max_width']<=0:raise ValueError('Caption width must be positive')
     def font(self,size):
         px=max(10,round(size*self.s))
-        if px not in self.fonts:self.fonts[px]=ImageFont.truetype(self.font_path,px)
+        if px not in self.fonts:
+            name=self.cfg.get('font_role')
+            self.fonts[px]=load_named_font(name,px) if name else ImageFont.truetype(self.font_path,px)
         return self.fonts[px]
     def measure(self,text,size):return self.font(size).getlength(text)
-    def layout(self,cue):
-        key=tuple(w['text'] for w in cue['words'])
+    def layout(self,cue,bottom=None):
+        bottom=self.cfg['bottom'] if bottom is None else bottom
+        key=(bottom,tuple(w['text'] for w in cue['words']))
         if key in self.layouts:return self.layouts[key]
         words=cue['words'];n=len(words);maxw=self.cfg['max_width']*self.s;size=self.cfg['size'];groups=[list(range(n))]
         def width(indices,sz):return self.measure(' '.join(words[i]['text'] for i in indices),sz)
@@ -44,15 +48,16 @@ class CaptionRenderer:
         while max(width(g,size) for g in groups)>maxw and size>30:size-=1
         f=self.font(size);ink=[f.getbbox(w['text'],anchor='ls') for w in words];cap_top=min(b[1] for b in ink);cap_bottom=max(b[3] for b in ink);line_h=cap_bottom-cap_top;gap=self.cfg['line_gap']*self.s;py=self.cfg['padding_y']*self.s;px=self.cfg['padding_x']*self.s
         total=line_h*len(groups)+gap*(len(groups)-1)+py*2
-        bottom=self.cfg['bottom']*self.h/1920;top=bottom-total
+        bottom=bottom*self.h/1920;top=bottom-total
         lines=[]
         for row,g in enumerate(groups):
             ww=width(g,size);x=(self.w-ww)/2;y=top+py+row*(line_h+gap)
             lines.append(dict(indices=g,x=x,y=y,baseline=y-cap_top,width=ww,box=[x-px,y-py,x+ww+px,y+line_h+py]))
         result=dict(font_size=size,font_px=f.size,lines=lines,bounds=[min(l['box'][0] for l in lines),top,max(l['box'][2] for l in lines),bottom],reduced=reduced,overflow_below_min=overflow)
         self.layouts[key]=result;return result
-    def draw(self,img,cue,t):
-        data=self.layout(cue);size=data['font_size'];f=self.font(size);style=self.cfg['style'];accent=self.cfg['accent'];cream=self.cfg['text'];s=self.s
+    def draw(self,img,cue,t,bottom=None):
+        data=self.layout(cue) if bottom is None else self.layout(cue,bottom)
+        size=data['font_size'];f=self.font(size);style=self.cfg['style'];accent=self.cfg['accent'];cream=self.cfg['text'];s=self.s
         layer=Image.new('RGBA',img.size);d=ImageDraw.Draw(layer)
         if style in ('editorial','glass'):
             for line in data['lines']:

@@ -7,7 +7,11 @@ description: "Direct Legion video edits using source-led graphics, depth composi
 
 Begin with the narrated meaning and the user's moving references. Read [expert-quality.md](../motiongate-legion-vfx/references/expert-quality.md) when directing or reviewing the edit. Prefer real product captures, original code/output and custom vector diagrams for technical videos. Generated art is optional and concept-labeled; the bundled story-art is not a universal topic pack. Never repeat speaker photos as filler.
 
-Build a speech → purpose → source → graphic → timing map. Select only useful families: semantic-assets, glass, orbit, spotlight, panels, kinetic-type, callouts, transitions, terminal, metrics, browser, diagrams, notifications, focus. Each has a sibling `motiongate-vfx-*` skill. Use `motiongate-caps-subtitles` for measured 2–3-word CAPS cues, and `motiongate-legion-vfx` for the actual executable compositor.
+Build a speech → purpose → source → graphic → timing map. For multi-scene or reference-led edits, use the [motion brief](../motiongate-legion-vfx/references/motion-brief.md) to retain design decisions, source times, and before/after review. Select only useful families: semantic-assets, glass, orbit, spotlight, panels, kinetic-type, callouts, transitions, terminal, metrics, browser, diagrams, notifications, focus. Each has a sibling `motiongate-vfx-*` skill. Use `motiongate-caps-subtitles` for measured 2–3-word CAPS cues, and `motiongate-legion-vfx` for the actual executable compositor.
+
+For ingest, transcription and choosing a backend, see the [production pipeline](../motiongate-legion-vfx/references/production-pipeline.md).
+
+Choose the shot by its job. Use [edit approaches](../motiongate-legion-vfx/references/edit-approaches.md) when layout or rhythm is disputed, or when the user asks for different approaches. Compare the same short spoken beat against an unchanged or simpler cut with the same audio and captions. A split with a locked, checked presenter crop, a full-screen evidence cutaway, and an overlay on the original shot answer different needs. Record which version communicates the beat best and why.
 
 The engine exposes 16 timeline types; the suite has 17 skills including router, asset direction, captions and backend. Read only the family skills needed. Read references/catalog.md for the supplied visual references. Do not equate type count with visual quality.
 

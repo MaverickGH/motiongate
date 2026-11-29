@@ -44,6 +44,23 @@ class Regression(unittest.TestCase):
   e=dict(type='orbit',start=0,end=10,cards=[dict(title='API',symbol='API')],orbit={'plane':'front','cx':540,'cy':690,'ry':0,'rx':780,'speed':0})
   b,f=m.layers(frame,e,2)
   self.assertIsNone(b.getbbox());self.assertEqual(f.getpixel((270,345))[3],255)
+ def test_emblem_orbit_switches_layers_offscreen(self):
+  with tempfile.TemporaryDirectory() as directory:
+   mark=Path(directory)/'mark.png'
+   Image.new('RGBA',(72,72),'#e94c3a').save(mark)
+   motion=Motion(540,960,FONT);motion.configure({},directory)
+   frame=Image.new('RGB',(540,960))
+   effect=dict(type='orbit',variant='emblem',start=0,end=10,cards=[dict(image=mark.name)],
+               orbit={'cx':540,'cy':690,'ry':0,'rx':980,'speed':1,'phase':0})
+   validate([effect],10)
+   back,front=motion.layers(frame,effect,math.pi*2)
+   self.assertIsNone(back.getbbox())
+   self.assertEqual(front.getpixel((270,345)),(233,76,58,255))
+   back,front=motion.layers(frame,effect,math.pi)
+   self.assertIsNone(front.getbbox())
+   self.assertEqual(back.getpixel((270,345)),(233,76,58,255))
+   for moment in (math.pi/2,math.pi*1.5):
+    self.assertTrue(all(layer.getbbox() is None for layer in motion.layers(frame,effect,moment)))
  def test_invalid_evidence_and_paths_fail(self):
   m=Motion(540,960,FONT);m.configure();f=Image.new('RGB',(540,960))
   with self.assertRaises(ValueError):m.card({'title':'Meaningless filler'})

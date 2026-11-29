@@ -1,8 +1,8 @@
 {
   "name": "motiongate-vfx",
   "displayName": "MotionGate · Legion VFX Suite",
-  "description": "Add graphics over real footage: 16 effect types (glass, orbit, spotlight, panel, timeline, cta, kinetic, callout, transition, terminal, metrics, comparison, browser, diagram, notifications, focus), person-mask compositing, reference-motion, and large CAPS captions timed from a Whisper transcript. Python backend + ffmpeg.",
-  "version": "2.0.0",
+  "description": "Compare edits and add VFX over real footage: 16 effect types, locked presenter layouts, person-mask compositing and word-timed CAPS captions. Python + FFmpeg.",
+  "version": "2.3.0",
   "author": {
     "name": "MaverickGH"
   },

@@ -2,7 +2,12 @@
 import math
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFilter,ImageFont,ImageOps
+from screen_sequence import render_sequence
+from editorial_panel import render_editorial_panel
+from kinetic_tech import keyword, wall
+from presenter_stage import render_presenter_stage
 from motion_primitives import Primitives,orbit_pose,clamp,ease,CORAL,CREAM,MINT,DARK
+from orbit_emblems import emblem
 
 EFFECT_TYPES={'glass','orbit','spotlight','panel','timeline','cta','kinetic','callout','transition','terminal','metrics','comparison','browser','diagram','notifications','focus'}
 
@@ -41,8 +46,14 @@ class Motion(Primitives):
    for i,item in enumerate(cards):
     q=orbit_pose(u,i,len(cards),oc);q['scale']*=max(.001,reveal);poses.append((q['z'],i,item,q))
    for _,i,item,q in sorted(poses):
-    l=self.warp(self.card(item),q['x'],q['y'],q['scale'],q['tilt']);b,f=self.route(b,f,l,q['plane'])
+    if e.get('variant')=='emblem':
+     l=self.warp(emblem(self,item),q['x'],q['y'],q['scale'],q['tilt'],
+                 height=280,width_factor=max(.45,1-.62*abs(q['tilt'])))
+    else:l=self.warp(self.card(item),q['x'],q['y'],q['scale'],q['tilt'])
+    b,f=self.route(b,f,l,q['plane'])
    fade=1  # Opaque cards move between depth planes offscreen, never crossfade through the face.
+  elif typ=='panel' and e.get('variant')=='editorial':
+   b,f=self.route(b,f,render_editorial_panel(self,e,t),plane)
   elif typ=='panel':
    rows=e.get('lines',[])
    if not 1<=len(rows)<=4:raise ValueError('Panel needs one to four concise rows')
@@ -82,6 +93,8 @@ class Motion(Primitives):
    if e.get('subtitle'):self.text(l,((x+x2)/2,y+145),e['subtitle'],37,CORAL,'mt',x2-x-72)
    if e.get('url'):self.text(l,((x+x2)/2,y2-55),e['url'],28,MINT,'mm',x2-x-72)
    b,f=self.route(b,f,l,plane)
+  elif typ=='kinetic' and e.get('variant')=='metal':
+   b,f=self.route(b,f,keyword(self,frame,e,t),plane)
   elif typ=='kinetic':
    words=e.get('title','').split();times=e.get('word_times',[e['start']+i*.28 for i in range(len(words))]);l=self.empty()
    count=sum(t>=tt for tt in times);shown=' '.join(words[:count]);self.text(l,(540,e.get('y',270)+dy),shown,e.get('size',145),CORAL,'mt',1000)
@@ -105,7 +118,7 @@ class Motion(Primitives):
    l=self.plate(frame,box,False);x,y,x2,y2=box
    for i,col in enumerate([CORAL,'#efce86',MINT]):ImageDraw.Draw(l).ellipse(self.xy((x+28+i*23,y+27,x+40+i*23,y+39)),fill=col)
    self.text(l,(x+122,y+22),e.get('title','TERMINAL'),25,'#c0c8d5',maxw=x2-x-154)
-   mono=Path(__file__).resolve().parents[1]/'assets/ubuntu-mono.ttf';code_font=ImageFont.truetype(str(mono if mono.exists() else self.fontpath),round(e.get('code_size',40)*self.s));d=ImageDraw.Draw(l);width=x2-x-64
+   mono=Path(__file__).resolve().parents[1]/'assets/ubuntu-mono.ttf';code_font=self.role_font('mono',e.get('code_size',40)) if self.config.get('fonts',{}).get('mono') else ImageFont.truetype(str(mono if mono.exists() else self.fontpath),round(e.get('code_size',40)*self.s));d=ImageDraw.Draw(l);width=x2-x-64
    times=e.get('line_times',[e['start']+i*.65 for i in range(len(lines))]);top=y+99
    for i,line in enumerate(lines):
     if code_font.getlength(line)>width*self.s:raise ValueError('Code line too long; wrap it explicitly or use a wider terminal pane')
@@ -133,6 +146,12 @@ class Motion(Primitives):
      cx=x+32+width*(i+.5);value=item.get('display',str(item['value']));self.text(l,(cx,y+105),value,96,CORAL,'mt',width-20);self.text(l,(cx,y+218),item.get('unit',''),29,MINT,'mt',width-20);self.text(l,(cx,y+266),item.get('label',''),24,'#c3cad5','mt',width-20)
    if e.get('source_label'):self.text(l,(x+32,y2-38),e['source_label'],22,'#a6afbd',maxw=x2-x-64)
    b,f=self.route(b,f,l,plane)
+  elif typ=='browser' and e.get('variant')=='presenter-stage':
+   b,f=self.route(b,f,render_presenter_stage(self,frame,e,t),plane)
+  elif typ=='browser' and e.get('variant')=='motion-wall':
+   b,f=self.route(b,f,wall(self,e,t),plane)
+  elif typ=='browser' and 'shots' in e:
+   b,f=self.route(b,f,render_sequence(self,e,t),plane)
   elif typ=='browser':
    l=self.plate(frame,box,e.get('theme')=='cream');x,y,x2,y2=box;light=e.get('theme')=='cream';self.rr(l,(x+24,y+19,x2-24,y+68),'#dededb' if light else '#303846',13);self.text(l,(x+44,y+31),e.get('url',e.get('title','')),25,DARK if light else '#d8dfe8',maxw=x2-x-90)
    if e.get('image'):

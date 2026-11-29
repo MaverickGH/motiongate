@@ -1,0 +1,60 @@
+{
+  "style": {
+    "captions": {
+      "size": 96,
+      "bottom": 1650,
+      "style": "editorial"
+    }
+  },
+  "effects": [
+    {
+      "type": "browser",
+      "variant": "presenter-stage",
+      "start": 0.48,
+      "end": 4.3,
+      "caption_bottom": 940,
+      "layers": [
+        {
+          "id": "figure",
+          "kind": "screen",
+          "image": "diagram.png",
+          "keyframes": [
+            {
+              "at": 0.48,
+              "box": [
+                62,
+                195,
+                956,
+                492
+              ]
+            }
+          ]
+        },
+        {
+          "id": "presenter",
+          "kind": "presenter",
+          "fixed": true,
+          "framed": false,
+          "fit": "contain",
+          "crop": [
+            0,
+            0.21,
+            1,
+            0.71
+          ],
+          "keyframes": [
+            {
+              "at": 0.48,
+              "box": [
+                0,
+                960,
+                1080,
+                960
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

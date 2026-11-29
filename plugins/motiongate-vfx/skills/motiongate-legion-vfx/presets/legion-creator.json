@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "name": "Legion Creator",
+  "fonts": {
+    "display": "geist-bold",
+    "body": "geist-regular",
+    "caption": "inter-black",
+    "mono": "ibm-plex-mono"
+  },
+  "design": {
+    "stage": "#10151d",
+    "panel": "#19222e",
+    "surface": "#0b1017",
+    "edge": "#465363",
+    "text": "#fff9ed",
+    "muted": "#aebccb",
+    "accent": "#ff6559"
+  },
+  "captions": {
+    "style": "editorial", "size": 101, "min_size": 84,
+    "max_width": 943, "bottom": 1648, "padding_x": 26, "plate_alpha": 246
+  }
+}

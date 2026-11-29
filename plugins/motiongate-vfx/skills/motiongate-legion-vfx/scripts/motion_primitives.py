@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import numpy as np
+from font_roles import load_named_font
 from PIL import Image,ImageDraw,ImageFont,ImageFilter,ImageOps,ImageChops
 
 CORAL='#ff6559';CREAM='#fff9ed';MINT='#82c7c4';DARK='#141519'
@@ -17,8 +18,21 @@ class Primitives:
   self.config=config or {};self.asset_root=Path(asset_root or Path.cwd()).resolve()
  def font(self,size):
   px=max(10,round(size*self.s))
-  if px not in self.fonts:self.fonts[px]=ImageFont.truetype(self.fontpath,px)
+  if px not in self.fonts:
+   name=self.config.get('fonts',{}).get('display')
+   self.fonts[px]=load_named_font(name,px) if name else ImageFont.truetype(self.fontpath,px)
   return self.fonts[px]
+ def role_font(self, role, size):
+  name=self.config.get('fonts',{}).get(role)
+  if not name:return self.font(size)
+  px=max(10,round(size*self.s));key=(name,px)
+  if key not in self.fonts:self.fonts[key]=load_named_font(name,px)
+  return self.fonts[key]
+ def role_text(self,img,xy,text,size,color,role,max_width=None):
+  face=self.role_font(role,size)
+  while max_width and size>20 and face.getlength(text)>max_width*self.s:
+   size-=1;face=self.role_font(role,size)
+  ImageDraw.Draw(img).text(self.xy(xy),text,font=face,fill=color,anchor='lt')
  def empty(self):return Image.new('RGBA',(self.w,self.h))
  def xy(self,box):return tuple(round(v*self.s) for v in box)
  def text(self,img,xy,text,n=40,color=CREAM,anchor=None,maxw=None):
@@ -97,8 +111,8 @@ class Primitives:
   if item.get('subtitle'):d.text((280,780),item['subtitle'],font=font(24),fill='#717883' if light else '#afb8c8',anchor='mm')
   if item.get('source_label'):d.text((280,835),item['source_label'],font=font(19),fill='#7a7e85' if light else '#8e9aaf',anchor='mm')
   sheen=Image.new('RGBA',(w,h));ImageDraw.Draw(sheen).polygon([(0,0),(350,0),(80,880),(0,880)],fill=(255,255,255,15));img=Image.alpha_composite(img,sheen);mask=Image.new('L',(w,h));ImageDraw.Draw(mask).rounded_rectangle((0,0,w-1,h-1),radius=36,fill=255);img.putalpha(mask);self.cache[key]=img;return img
- def warp(self,img,cx,cy,scale,tilt):
-  ww=280*scale*self.s;hh=440*scale*self.s
+ def warp(self,img,cx,cy,scale,tilt,*,height=440,width_factor=1):
+  ww=280*width_factor*scale*self.s;hh=height*scale*self.s
   if ww<.5 or hh<.5:return self.empty()
   skew=tilt*ww*.25;q=[(-ww/2,-hh/2-skew),(ww/2,-hh/2+skew),(ww/2,hh/2+skew),(-ww/2,hh/2-skew)]
   left=math.floor(cx*self.s-ww*.65);top=math.floor(cy*self.s-hh*.7);bw=max(1,math.ceil(ww*1.3));bh=max(1,math.ceil(hh*1.4))

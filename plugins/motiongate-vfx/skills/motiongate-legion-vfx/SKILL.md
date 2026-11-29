@@ -24,3 +24,11 @@ The supplied mask generator is a coarse local MediaPipe matte, not hand-finished
 Optional native3D: Node20+, Chromium; `npm ci` then `npx playwright install chromium`. `node tools/render-3d.mjs --timeline timeline.json --from 0 --to 12 --width 1080 --output overlay.mov`; the separate legacy `scripts/render.py --input source.mp4 --captions captions.json --timeline timeline.json --overlay overlay.mov --limit 12 --output preview.mp4` composites it. Its above-head titles do not use the person matte. Use reference_motion.py for actual occlusion.
 
 Run `python -m unittest discover -s tests -v` for regressions. Tests cannot certify aesthetic quality. Keep private footage/transcripts/masks out of public packages. Model weights and node_modules are not bundled in the distribution.
+
+For creator-led explainers, use [creator system](references/creator-system.md) and the optional `presets/legion-creator.json`. It controls role fonts, CAPS, the editorial plate and screenshot sequence.
+
+For a metallic title beside the presenter or a layered evidence gallery, see [Kinetic Tech adaptation](references/kinetic-tech.md).
+
+When successive product beats need the same presenter and screen space, use the [shared presenter stage](references/presenter-stage.md) with independent layer and parent-camera keyframes.
+
+For short matched A/B comparisons, see [edit approaches](references/edit-approaches.md). Use `compare_edits.py` with a common source, mask, caption file and exact time interval.

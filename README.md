@@ -5,7 +5,7 @@ A Claude Code plugin marketplace with two complementary tools for making video *
 | Plugin | What it does | Stack |
 |---|---|---|
 | **`motiongate`** | Generates short animations **entirely from code** — one deterministic `<canvas>` drawn frame by frame, rendered to MP4. Explainers, histories, motion-graphics intros. | Node · Playwright · ffmpeg |
-| **`motiongate-vfx`** (Legion VFX Suite 2.0) | Adds graphics **over real footage** — 16 effect types, person-mask compositing, reference-motion, and large CAPS captions timed from a transcript. | Python 3.12 · ffmpeg |
+| **`motiongate-vfx`** (Legion VFX Suite 2.3) | Adds graphics **over real footage** — 16 effect types, person-mask compositing, reference-motion, and large CAPS captions timed from a transcript. | Python 3.12 · ffmpeg |
 
 Both are deterministic and self-reviewing: a program draws every frame, so **text is crisp, numbers are right, and the same input always gives the same video**. By **MaverickGH**. MIT.
 
@@ -69,6 +69,13 @@ python skills/motiongate-legion-vfx/scripts/reference_motion.py --demo \
   --captions examples/gallery-captions.json --width 720 --output showcase.mp4
 ```
 
+Release 2.3 compares two or three cuts of the same beat with matching audio and frames. It adds a fixed presenter crop for split shots, per-scene caption placement, and large marks on a perspective orbit.
+
+- [Try the comparison example](plugins/motiongate-vfx/examples/edit-comparison/README.md).
+- [Choose an edit approach](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/edit-approaches.md).
+- [See the production pipeline and ten tools](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/production-pipeline.md).
+- [Download the ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v2.3.0).
+
 The VFX suite's 16 effect types: `glass`, `orbit`, `spotlight`, `panel`, `timeline`, `cta`, `kinetic`, `callout`, `transition`, `terminal`, `metrics`, `comparison`, `browser`, `diagram`, `notifications`, `focus`.
 
 ---
@@ -92,7 +99,7 @@ Approve cheap things before spending minutes on a render:
 plugins/
   motiongate/                       JS procedural animation (Claude Code plugin)
     skills/motiongate/{SKILL.md,kit,styles,tools,examples}
-  motiongate-vfx/                   Python VFX suite (Legion VFX Suite 2.0)
+  motiongate-vfx/                   Python VFX suite (Legion VFX Suite 2.3)
     skills/motiongate-legion-vfx/   16 effects, person-mask, reference-motion, render backend
     skills/motiongate-caps-subtitles/  CAPS captions from a transcript
     presets/ · references/ · examples/

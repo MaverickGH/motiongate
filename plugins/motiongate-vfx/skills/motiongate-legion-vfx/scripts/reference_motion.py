@@ -6,6 +6,10 @@ from PIL import Image,ImageDraw,ImageFilter
 from render import Layout,probe
 from effects import Motion,EFFECT_TYPES
 from caption_layout import write_srt
+from screen_sequence import validate_sequence
+from font_roles import validate_font_roles
+from presenter_stage import validate_stage
+from orbit_emblems import validate_emblems
 
 HERE=Path(__file__).resolve().parents[1]
 
@@ -20,7 +24,16 @@ def validate(effects,duration):
     for e in effects:
         if e.get('type') not in EFFECT_TYPES:raise ValueError(f"Unknown VFX type {e.get('type')}")
         if not 0<=e['start']<e['end']<=duration+.02:raise ValueError(f'Effect outside source: {e}')
+        if e['type']=='browser' and e.get('variant')=='presenter-stage':validate_stage(e)
+        if e['type']=='browser' and ('shots' in e or e.get('variant')=='motion-wall'):
+            validate_sequence(e)
+            if e.get('variant')=='motion-wall' and not 2<=len(e['shots'])<=3:
+                raise ValueError('Motion wall needs two or three source images')
+        if e['type']=='kinetic' and e.get('variant')=='metal':
+            if not e.get('title') or len(e.get('lines',[]))>2:
+                raise ValueError('Metal title needs a headline and up to two detail lines')
         if e.get('type')=='orbit' and not e.get('cards'):raise ValueError('Orbit needs explicit semantic cards')
+        if e.get('type')=='orbit' and e.get('variant')=='emblem':validate_emblems(e)
         if e.get('track') and any(b['time']<=a['time'] for a,b in zip(e['track'],e['track'][1:])):raise ValueError('Track times must be strictly increasing')
 
 def demo_stage(w,h,t,brand,label=None):
@@ -40,12 +53,18 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('--input');p.add_argument('--mask');p.add_argument('--captions');p.add_argument('--timeline',required=True);p.add_argument('--output',required=True);p.add_argument('--width',type=int,default=1080);p.add_argument('--fps',type=int,default=30);p.add_argument('--limit',type=float);p.add_argument('--start',type=float,default=0);p.add_argument('--still',type=float);p.add_argument('--config');p.add_argument('--assets');p.add_argument('--caption-style',choices=['editorial','punch','glass']);p.add_argument('--caption-size',type=int);p.add_argument('--demo',action='store_true');p.add_argument('--audit');p.add_argument('--srt-out');a=p.parse_args()
     if a.width<=0 or a.width%2 or a.fps<=0:raise ValueError('Use positive even width and positive FPS')
     effects,data,asset_root=load_timeline(a.timeline);cfg=data.get('style',{})
-    if a.config:cfg={**cfg,**json.loads(Path(a.config).read_text())}
+    if a.config:
+        preset=json.loads(Path(a.config).read_text())
+        sections={key:{**cfg.get(key,{}),**preset.get(key,{})} for key in ('captions','fonts','design')}
+        cfg={**cfg,**preset,**sections}
+    roles=cfg.get('fonts',{})
+    validate_font_roles(roles)
     caption_cfg=dict(cfg.get('captions',{}))
+    if 'caption' in roles:caption_cfg['font_role']=roles['caption']
     if a.caption_style:caption_cfg['style']=a.caption_style
     if a.caption_size:caption_cfg['size']=a.caption_size
     captions=json.loads(Path(a.captions).read_text()) if a.captions else []
-    if a.demo:duration=max(e['end'] for e in effects);w,h=a.width,round(a.width*16/9)
+    if a.demo:duration=max(e['end'] for e in effects);w,h=a.width,round(a.width*16/9/2)*2
     else:
         if not a.input or not a.mask:raise ValueError('Filmed source requires --input and a per-frame --mask; --demo is only for a nonpersonal graphic stage')
         meta=probe(a.input);v=next(s for s in meta['streams'] if s['codec_type']=='video');duration=float(meta['format']['duration']);w=a.width;h=round(w*v['height']/v['width']/2)*2
@@ -54,9 +73,15 @@ def main():
     if not 0<=start<duration:raise ValueError('Start outside source')
     count=1 if a.still is not None else round(min(duration-start,a.limit or duration)*a.fps)
     font=str(HERE/'assets/ubuntu-700.ttf');cap=Layout(w,h,captions,[],font,caption_cfg);motion=Motion(w,h,font,[]);motion.configure(cfg,a.assets or asset_root)
-    audit={'width':w,'height':h,'fps':a.fps,'frames':count,'caption_layout':[],'mask_mode':'graphic demo' if a.demo else 'provided per-frame matte','effects':[e['type'] for e in effects]}
+    audit={'width':w,'height':h,'fps':a.fps,'frames':count,'fonts':roles,'caption_layout':[],'mask_mode':'graphic demo' if a.demo else 'provided per-frame matte','effects':[e['type'] for e in effects]}
+    caption_stages=[e for e in effects if e['type']=='browser' and e.get('variant')=='presenter-stage' and e.get('caption_bottom') is not None]
     for c in captions:
         l=cap.caption_renderer.layout(c);audit['caption_layout'].append(dict(text=c['text'],start=c['start'],font_size=l['font_size'],lines=len(l['lines']),bounds=l['bounds'],display_lines=[' '.join(c['words'][j]['text'] for j in line['indices']) for line in l['lines']],review=l['overflow_below_min']))
+        positions=sorted({e['caption_bottom'] for e in caption_stages if e['start']<c['end'] and e['end']>c['start']})
+        if positions:
+            audit['caption_layout'][-1]['scene_bounds']=[
+                {'bottom':bottom,'bounds':cap.caption_renderer.layout(c,bottom)['bounds']} for bottom in positions
+            ]
     if a.srt_out:write_srt(a.srt_out,captions,cap.caption_renderer)
     out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
     def decoder(file,pix):return subprocess.Popen(['ffmpeg','-v','error','-ss',str(start),'-i',file,'-an','-vf',f'scale={w}:{h},fps={a.fps}','-frames:v',str(count),'-f','rawvideo','-pix_fmt',pix,'pipe:1'],stdout=subprocess.PIPE)
@@ -81,7 +106,9 @@ def main():
             if back is not None:
                 img=Image.alpha_composite(img.convert('RGBA'),back).convert('RGB');img=Image.composite(original,img,mask)
             if front is not None:img=Image.alpha_composite(img.convert('RGBA'),front).convert('RGB')
-            img=cap.draw(img,t)
+            position=next((e['caption_bottom'] for e in reversed(active)
+                if e['type']=='browser' and e.get('variant')=='presenter-stage' and e.get('caption_bottom') is not None),None)
+            img=cap.draw(img,t) if position is None else cap.draw(img,t,caption_bottom=position)
             if a.still is not None:img.save(out)
             else:enc.stdin.write(img.tobytes())
             if i%150==0:print(f'{i}/{count}',flush=True)
