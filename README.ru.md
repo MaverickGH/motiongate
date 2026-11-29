@@ -1,12 +1,14 @@
-# MotionGate 2.8
+# MotionGate 2.9
 
 MotionGate объединяет **локальный Ruby-редактор вертикального видео** и инструменты Claude Code для процедурной анимации и графики поверх исходного видео.
 
-[English](README.md) · [Релиз и ZIP со скиллами](https://github.com/MaverickGH/motiongate/releases/tag/v2.8.0) · [Руководство редактора](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
+[English](README.md) · [Опубликованный релиз 2.8 и ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v2.8.0) · [Руководство редактора](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
 
 [![Редактор MotionGate с превью, настройками CAPS и таймлайном](docs/images/workspace.png)](docs/images/workspace.png)
 
 ## Что можно сделать в редакторе
+
+В 2.9 появилась дорожка ключей VFX. Ключи можно перетаскивать, копировать через Alt/Option и задавать разгон и торможение до следующего ключа.
 
 - Собрать клипы на общем таймлайне. Обрезать за край с точностью до кадра, переставлять мышью и привязывать границы к курсору, склейкам и CAPS.
 - Исправлять слова и размещение CAPS. Добавлять схемы, телефоны, иконки и плашки прямо в кадре. Настраивать движение эффектов по ключам.

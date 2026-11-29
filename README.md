@@ -2,11 +2,13 @@
 
 MotionGate combines a **local Ruby editor for vertical footage** with a **procedural animation plugin for Claude Code**. The editor brings clips, CAPS captions, VFX and audio into one workspace, with frame-accurate trimming and MP4 export.
 
-[Русская версия](README.ru.md) · [Download 2.8](https://github.com/MaverickGH/motiongate/releases/tag/v2.8.0) · [Editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
+[Русская версия](README.ru.md) · [Published 2.8 release](https://github.com/MaverickGH/motiongate/releases/tag/v2.8.0) · [Editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
 
 [![MotionGate 2.8 with preview, CAPS inspector and multitrack timeline](docs/images/workspace.png)](docs/images/workspace.png)
 
 ## Edit a vertical video
+
+Version 2.9 adds a VFX keyframe lane with direct retiming, Alt/Option-drag duplication and adjustable outgoing easing.
 
 - **Timeline.** Trim clip edges to the frame, reorder clips by dragging, and snap to the playhead, cuts or CAPS boundaries. Video, captions, VFX and audio share one ruler.
 - **CAPS and graphics.** Select a cue or effect on the timeline to edit its properties. Adjust caption size and placement, position graphics in the preview, and animate position, scale, rotation and opacity with keyframes.

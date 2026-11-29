@@ -127,6 +127,27 @@ class PreviewProjectTest < Minitest::Test
     assert_equal [2], items.first['transform_keys'].map { |entry| entry['at'] }
   end
 
+  def test_key_move_and_copy_keep_pose_and_outgoing_easing
+    keys = [
+      {'at' => 1, 'x' => 540, 'y' => 824, 'scale' => 0.75, 'angle' => -8, 'opacity' => 0.4,
+       'ease' => 'ease-out', 'ease_strength' => 0.8},
+      {'at' => 2, 'x' => 540, 'y' => 824, 'scale' => 1, 'angle' => 0, 'opacity' => 1}
+    ]
+    effect = {'type' => 'browser', 'variant' => 'phone-showcase', 'start' => 1, 'end' => 5, 'transform_keys' => keys}
+    copy = {'kind' => 'keyframe-copy', 'index' => 0, 'at' => 1, 'to' => 3}
+    assert_equal [1, 5], MotionGate::TimelineEdit.new([effect], copy, 8).apply
+    assert_equal keys.first.merge('at' => 3), effect['transform_keys'].last
+    move = copy.merge('kind' => 'keyframe-move', 'at' => 3, 'to' => 4)
+    MotionGate::TimelineEdit.new([effect], move, 8).apply
+    assert_equal [1, 2, 4], effect['transform_keys'].map { |key| key['at'] }
+    assert_raises(MotionGate::InvalidEdit) { MotionGate::TimelineEdit.new([effect], move.merge('at' => 4, 'to' => 2), 8).apply }
+    assert_raises(MotionGate::InvalidEdit) { MotionGate::TimelineEdit.new([effect], copy.merge('to' => 4.9999999), 8).apply }
+    assert_equal [1, 2, 4], effect['transform_keys'].map { |key| key['at'] }
+    update = effect['transform_keys'].last.merge('kind' => 'keyframe-save', 'index' => 0, 'ease' => 'linear')
+    MotionGate::TimelineEdit.new([effect], update, 8).apply
+    refute effect['transform_keys'].last.key?('ease')
+  end
+
   def test_clip_trim_split_and_move_keep_source_caption_times
     example = File.expand_path('../../../examples/edit-comparison', __dir__)
     Dir.mktmpdir do |dir|

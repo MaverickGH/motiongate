@@ -2,7 +2,7 @@
 
 module MotionGate
   class TimelineEdit
-    KINDS = %w[effect-add effect-delete effect-duplicate effect-timing keyframe-save keyframe-delete].freeze
+    KINDS = %w[effect-add effect-delete effect-duplicate effect-timing keyframe-save keyframe-delete keyframe-move keyframe-copy].freeze
     PRESETS = {
       'phones' => {'type' => 'browser', 'variant' => 'phone-showcase', 'title' => 'Обзор экранов', 'full_stage' => false},
       'panel' => {'type' => 'panel', 'variant' => 'editorial', 'title' => 'Заголовок', 'lines' => []},
@@ -15,6 +15,8 @@ module MotionGate
                               {'icon' => 'code', 'label' => 'Код'}]},
       'address' => {'type' => 'cta', 'variant' => 'address-hold', 'url' => 'example.com'}
     }.freeze
+    EASINGS = %w[linear ease-in ease-out ease-in-out].freeze
+    KEY_EPSILON = 1e-6
     CLOCK_KEYS = %w[at time start end].freeze
     CLOCK_LISTS = %w[row_times step_times word_times line_times].freeze
 
@@ -68,7 +70,7 @@ module MotionGate
         # Shortening an effect also removes keys outside its new interval.
         @effects[index]['transform_keys']&.reject! { |key| key['at'] >= ending }
         [[start, effect.fetch('start')].min, [ending, effect.fetch('end')].max]
-      when 'keyframe-save', 'keyframe-delete'
+      when 'keyframe-save', 'keyframe-delete', 'keyframe-move', 'keyframe-copy'
         effect = selected
         edit_keys(effect)
         effect.values_at('start', 'end')
@@ -99,25 +101,59 @@ module MotionGate
         raise InvalidEdit, 'Ключи доступны для телефонов, схем, плашек и адресов'
       end
 
-      at = @request.fetch('at')
-      unless at.is_a?(Numeric) && at.finite? && at >= effect['start']-1e-6 && at < effect['end']
+      at = key_time(effect, @request.fetch('at'), quantize: false)
+      keys = effect.fetch('transform_keys', []).dup
+      source = keys.min_by { |entry| (entry.fetch('at')-at).abs }
+      source = nil if source && (source.fetch('at')-at).abs >= KEY_EPSILON
+      case @request.fetch('kind')
+      when 'keyframe-save'
+        at = source ? source.fetch('at') : key_time(effect, at)
+        effect['transform_anchor'] ||= anchor(effect)
+        if keys.empty? && at > effect['start']+KEY_EPSILON
+          keys << key(effect, effect['start'], *effect['transform_anchor'], 1, 0, 1)
+        end
+        saved = key(effect, at, *@request.values_at('x','y','scale','angle','opacity'))
+        keys.delete(source)
+        keys << saved.merge(key_easing(source))
+      when 'keyframe-delete'
+        raise InvalidEdit, 'На этом кадре ключа нет' unless source
+
+        keys.delete(source)
+      when 'keyframe-move', 'keyframe-copy'
+        raise InvalidEdit, 'Исходный ключ не найден' unless source
+
+        target = key_time(effect, @request.fetch('to'))
+        if keys.any? { |entry| (entry.fetch('at')-target).abs < KEY_EPSILON }
+          raise InvalidEdit, 'В этой позиции уже есть ключ'
+        end
+
+        keys.delete(source) if @request.fetch('kind') == 'keyframe-move'
+        keys << source.merge('at' => target)
+      end
+      raise InvalidEdit, 'Допустимо до 180 ключей на эффект' if keys.length > 180
+
+      effect['transform_keys'] = keys.sort_by { |entry| entry.fetch('at') }
+    end
+
+    def key_time(effect, value, quantize: true)
+      unless value.is_a?(Numeric) && value.finite? && value >= effect['start']-KEY_EPSILON && value < effect['end']
         raise InvalidEdit, 'Поставьте курсор внутри эффекта'
       end
 
-      at = [at, effect['start']].max.round(6)
-      keys = effect.fetch('transform_keys', [])
-      before = keys.any? { |entry| (entry['at']-at).abs < 1e-6 }
-      keys = keys.reject { |entry| (entry['at']-at).abs < 1e-6 }
-      if @request['kind'] == 'keyframe-save'
-        effect['transform_anchor'] ||= anchor(effect)
-        if keys.empty? && !before && at > effect['start']+1e-6
-          keys << key(effect, effect['start'], *effect['transform_anchor'], 1, 0, 1)
-        end
-        keys << key(effect, at, *@request.values_at('x','y','scale','angle','opacity'))
-      elsif !before
-        raise InvalidEdit, 'На этом кадре ключа нет'
+      at = [quantize ? value.round(6) : value, effect['start']].max
+      raise InvalidEdit, 'Поставьте курсор внутри эффекта' if at >= effect['end']
+
+      at
+    end
+
+    def key_easing(existing)
+      previous = existing || {}
+      ease = @request.fetch('ease', previous.fetch('ease', 'linear'))
+      strength = @request.fetch('ease_strength', previous.fetch('ease_strength', 1))
+      unless EASINGS.include?(ease) && strength.is_a?(Numeric) && strength.finite? && strength.between?(0, 1)
+        raise InvalidEdit, 'Выберите кривую и силу плавности от 0 до 100%'
       end
-      effect['transform_keys'] = keys.sort_by { |entry| entry['at'] }
+      ease == 'linear' ? {} : {'ease' => ease, 'ease_strength' => strength}
     end
 
     def anchor(effect)

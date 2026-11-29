@@ -1380,7 +1380,12 @@ function effectPose(effect, at) {
   const right = keys.findIndex((key) => key.at > at);
   if (right < 0) return keyNames.map((name) => keys.at(-1)[name]);
   const a = keys[Math.max(0, right-1)], b = keys[right];
-  const amount = a === b ? 0 : (at-a.at)/(b.at-a.at);
+  const p = a === b ? 0 : (at-a.at)/(b.at-a.at);
+  let shaped = p;
+  if (a.ease === 'ease-in') shaped = p*p*p;
+  if (a.ease === 'ease-out') shaped = 1-(1-p)*(1-p)*(1-p);
+  if (a.ease === 'ease-in-out') shaped = p*p*(3-2*p);
+  const amount = p+(shaped-p)*(a.ease_strength ?? 1);
   return keyNames.map((name) => a[name]+(b[name]-a[name])*amount);
 }
 
@@ -1389,17 +1394,147 @@ function activeKeyEffect() {
   return canAnimate(effect) && time >= effect.start-1e-6 && time < effect.end ? effect : null;
 }
 
-function keyTime(effect) {
-  return six(Math.max(effect.start, Math.min((Math.ceil(effect.end*project.fps-1e-6)-1)/project.fps,
-    Math.round(time*project.fps)/project.fps)));
+let selectedKey;
+const keyTolerance = 1e-6;
+
+function exactKey(effect, at) {
+  return effect?.transform_keys?.find((key) => Math.abs(key.at-at) < keyTolerance);
 }
+
+function keyOnTrack(effect) {
+  return selectedKey?.index === selectedEffect ? exactKey(effect, selectedKey.at) : undefined;
+}
+
+function keyPosition(effect, seconds) {
+  const lastFrame = Math.ceil(effect.end*project.fps-keyTolerance)-1;
+  return six(Math.max(effect.start, Math.min(lastFrame/project.fps, Math.round(seconds*project.fps)/project.fps)));
+}
+
+function keyTime(effect) {
+  return exactKey(effect,time)?.at ?? keyPosition(effect,time);
+}
+
+function relocateKey(index, source, target, copy) {
+  const effect = project.timeline.effects[index];
+  if (Math.abs(source-target) < keyTolerance) return;
+  if (exactKey(effect,target)) {
+    message('В этой позиции уже есть ключ.', true);
+    return;
+  }
+  selectedEffect = index;
+  run(async () => {
+    try {
+      await commit({kind:copy ? 'keyframe-copy' : 'keyframe-move', index, at:source, to:target}, target);
+      selectedKey = {index, at:target};
+      workspaceTab('effect');
+      syncKeyActions();
+      $('keyTrackStatus').textContent = `${copy ? 'Копия ключа' : 'Ключ перенесён'} · ${clock(target)}`;
+    } catch (error) {
+      syncKeyActions();
+      throw error;
+    }
+  }).then(() => {
+    const marker = $('timelineKeys').querySelector(`[data-at="${target}"]`);
+    marker?.focus({preventScroll:true});
+  });
+}
+
+function keyMarker(effect, index, key) {
+  const marker = document.createElement('button');
+  marker.type = 'button';
+  marker.className = 'vfx-key';
+  marker.dataset.at = key.at;
+  marker.style.left = `${100*key.at/project.duration}%`;
+  marker.title = `Ключ ${clock(key.at)} · Alt/Option — копия`;
+  marker.setAttribute('aria-label', `Ключ VFX ${clock(key.at)}`);
+  let drag, suppressClick = false;
+  marker.addEventListener('pointerdown', (event) => {
+    if (busy || beforeMode || event.button !== 0) return;
+    drag = {x:event.clientX, target:key.at};
+    marker.setPointerCapture(event.pointerId);
+    video.pause();
+    updatePlay();
+  });
+  marker.addEventListener('pointermove', (event) => {
+    if (!drag || (Math.abs(event.clientX-drag.x) < 3 && !drag.moved)) return;
+    drag.moved = true;
+    const seconds = key.at + (event.clientX-drag.x)*project.duration/montageScale.clientWidth;
+    drag.target = keyPosition(effect, seconds);
+    if ($('montageSnap').checked && time >= effect.start && time < effect.end &&
+        Math.abs(seconds-time)*montageScale.clientWidth/project.duration <= 8) {
+      drag.target = keyTime(effect);
+    }
+    marker.style.left = `${100*drag.target/project.duration}%`;
+    $('keyTrackStatus').textContent = `${event.altKey ? 'Копия' : 'Ключ'} · ${clock(drag.target)}`;
+  });
+  function clear() {
+    drag = null;
+    marker.style.left = `${100*key.at/project.duration}%`;
+    $('keyTrackStatus').textContent = '';
+  }
+  marker.addEventListener('pointerup', (event) => {
+    const drop = drag;
+    clear();
+    if (!drop?.moved) return;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 0);
+    relocateKey(index,key.at,drop.target,event.altKey);
+  });
+  marker.addEventListener('pointercancel', clear);
+  marker.addEventListener('lostpointercapture', () => { if (drag) clear(); });
+  marker.addEventListener('click', () => {
+    if (suppressClick || busy || beforeMode) return;
+    selectedKey = {index, at:key.at};
+    workspaceTab('effect');
+    run(() => seek(key.at));
+  });
+  marker.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    if (busy || beforeMode) return;
+    const step = event.key === 'ArrowLeft' ? -1 : 1;
+    const frame = Math.round(key.at*project.fps)+step;
+    relocateKey(index,key.at,keyPosition(effect,frame/project.fps),event.altKey);
+  });
+  return marker;
+}
+
+function drawKeyTrack(effect) {
+  const row = $('timelineKeys');
+  if (!canAnimate(effect)) {
+    row.replaceChildren();
+    selectedKey = null;
+    return;
+  }
+  const span = document.createElement('span');
+  span.className = 'key-track-span';
+  span.style.left = `${100*effect.start/project.duration}%`;
+  span.style.width = `${100*(effect.end-effect.start)/project.duration}%`;
+  row.replaceChildren(span,...(effect.transform_keys ?? []).map((key) => keyMarker(effect,selectedEffect,key)));
+  if (!keyOnTrack(effect)) selectedKey = null;
+}
+
+$('copyKeyToCursor').addEventListener('click', () => {
+  const effect = activeKeyEffect();
+  const source = keyOnTrack(effect);
+  if (source) relocateKey(selectedEffect,source.at,keyTime(effect),true);
+});
+$('keyEase').addEventListener('change', () => syncKeyActions());
 
 function syncKeyActions() {
   const effect = activeKeyEffect();
   const editable = Boolean(effect) && !busy && !beforeMode;
   $('keyDrag').disabled = !editable;
   $('saveKey').disabled = !editable;
-  $('deleteKey').disabled = !editable || !effect?.transform_keys?.some((key) => Math.abs(key.at-keyTime(effect)) < 1e-6);
+  const at = effect && keyTime(effect);
+  const source = keyOnTrack(effect);
+  $('deleteKey').disabled = !editable || !exactKey(effect,at);
+  $('copyKeyToCursor').disabled = !editable || !source || Boolean(exactKey(effect,at));
+  $('keyStrength').disabled = !editable || $('keyEase').value === 'linear';
+  for (const marker of $('timelineKeys').querySelectorAll('button')) {
+    marker.disabled = busy || beforeMode;
+    marker.setAttribute('aria-pressed', String(Number(marker.dataset.at) === source?.at));
+  }
 }
 
 function keyAnchor(position) {
@@ -1421,23 +1556,25 @@ function syncKeys() {
   }
   const active = activeKeyEffect();
   $('keyForm').hidden = !active;
-  $('keyMarkers').replaceChildren(...(effect.transform_keys ?? []).map((key) =>
-    mediaButton(`◆ ${clock(key.at)}`, () => run(() => seek(key.at)))));
   if (!active) {
     keyAnchor(null);
     return;
   }
   const at = keyTime(effect);
   $('keyTime').textContent = clock(at);
+  const key = exactKey(effect,at);
+  $('keyEase').value = key?.ease ?? 'linear';
+  $('keyStrength').value = 100*(key?.ease_strength ?? 1);
+  syncKeyActions();
   const [x,y,scale,angle,opacity] = effectPose(effect, at);
   const values = [x,y,scale*100,angle,opacity*100];
   keyInputs.forEach((id,i) => { $(id).value = six(values[i]); });
   keyAnchor(animateInFrame && !beforeMode ? values : null);
 }
 
-function saveKey(at, values, index = selectedEffect) {
+function saveKey(at, values, index = selectedEffect, easing = {}) {
   const [x,y,scale,angle,opacity] = values;
-  return commit({kind:'keyframe-save', index, at, x,y,scale,angle,opacity}, at);
+  return commit({kind:'keyframe-save', index, at, x,y,scale,angle,opacity, ...easing}, at);
 }
 
 $('keyDrag').addEventListener('click', () => {
@@ -1452,7 +1589,9 @@ $('keyForm').addEventListener('submit', (event) => {
   const effect = activeKeyEffect();
   if (!effect || beforeMode) return;
   const [x,y,scale,angle,opacity] = keyInputs.map((id) => $(id).valueAsNumber);
-  run(() => saveKey(keyTime(effect), [x,y,scale/100,angle,opacity/100]));
+  const ease = $('keyEase').value;
+  const ease_strength = ease === 'linear' ? 1 : $('keyStrength').valueAsNumber/100;
+  run(() => saveKey(keyTime(effect), [x,y,scale/100,angle,opacity/100], selectedEffect, {ease,ease_strength}));
 });
 $('deleteKey').addEventListener('click', () => {
   const effect = activeKeyEffect();
@@ -1518,6 +1657,7 @@ function effectLabel(effect) {
 function effectFields() {
   const effect = project.timeline.effects[selectedEffect];
   $('effectForm').hidden = !effect;
+  drawKeyTrack(effect);
   syncKeys();
   if (!effect) return;
   $('effectStart').value = effect.start;

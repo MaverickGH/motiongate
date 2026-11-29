@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 2.8 · Редактор превью</title>
+  <title>MotionGate 2.9 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.8</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">2.9</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -192,7 +192,10 @@
             <h2>Ключевые кадры</h2>
             <button id="keyDrag" type="button" aria-pressed="false">Двигать в кадре</button>
           </div>
-          <div id="keyMarkers" class="key-markers"></div>
+          <div class="timeline-actions key-tools">
+            <button id="copyKeyToCursor" type="button">Копия к курсору</button>
+          </div>
+          <p class="quiet">Двигайте ключ мышью. Alt/Option при перетаскивании создаёт копию.</p>
           <form id="keyForm">
             <p id="keyTime" class="quiet"></p>
             <div class="fields">
@@ -201,6 +204,17 @@
               <label>Масштаб, % <input id="keyScale" type="number" min="5" max="500" step="any" required></label>
               <label>Поворот, ° <input id="keyAngle" type="number" min="-3600" max="3600" step="any" required></label>
               <label>Видимость, % <input id="keyOpacity" type="number" min="0" max="100" step="any" required></label>
+            </div>
+            <div class="fields">
+              <label>Плавность до следующего ключа
+                <select id="keyEase">
+                  <option value="linear">Линейно</option>
+                  <option value="ease-in">Разгон</option>
+                  <option value="ease-out">Торможение</option>
+                  <option value="ease-in-out">Разгон и торможение</option>
+                </select>
+              </label>
+              <label>Сила, % <input id="keyStrength" type="number" min="0" max="100" step="any" value="100" required></label>
             </div>
             <div class="timeline-actions">
               <button class="apply" id="saveKey">Сохранить ключ</button>
@@ -346,11 +360,12 @@
         </div>
         <div class="timeline-tracks-viewport">
         <div id="montage" class="precision-montage">
-          <div class="precision-labels"><span>Время</span><span>VFX</span><span>Видео</span><span>CAPS</span><button type="button" data-mixer="voice">Речь</button><button type="button" data-mixer="music">Музыка</button><button type="button" data-mixer="sfx">Эффекты</button></div>
+          <div class="precision-labels"><span>Время</span><span>VFX</span><span>Ключи</span><span>Видео</span><span>CAPS</span><button type="button" data-mixer="voice">Речь</button><button type="button" data-mixer="music">Музыка</button><button type="button" data-mixer="sfx">Эффекты</button></div>
           <div id="montageScroll" class="precision-scroll">
             <div id="montageScale" class="precision-scale">
               <div id="montageRuler" class="precision-ruler"></div>
               <ul id="timelineTracks" class="precision-vfx" aria-label="Дорожки VFX"></ul>
+              <div id="timelineKeys" class="precision-keys" aria-label="Ключи выбранного эффекта"></div>
               <div id="montageClips" class="precision-clips"></div>
               <div id="montageCaps" class="precision-caps"></div>
               <canvas id="waveVoice" class="precision-wave" aria-label="Звуковая волна речи"></canvas>
@@ -363,6 +378,7 @@
         </div>
         </div>
         <div class="timeline-footer">
+        <output id="keyTrackStatus" class="quiet" aria-live="polite"></output>
         <output id="trimStatus" class="quiet" aria-live="polite"></output>
         <div class="precision-controls precision-audio">
           <button id="checkPeaks" type="button">Проверить пики</button>

@@ -118,12 +118,11 @@ form, .fields { margin-top: 10px; }
 #clipTools input[type=file], #audioTools input[type=file] { max-width: 100%; }
 
 .vfx-library { margin-top: 12px; padding: 8px; border: 1px solid var(--edge); }
-.vfx-options, .key-markers { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+.vfx-options { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
 #phoneAssets { margin-top: 8px; }
 #phoneAssets input[type=file] { max-width: 100%; }
 #portrait[data-placing=true], #portrait[data-keying=true] { cursor: crosshair; }
 .key-editor { margin-top: 12px; border-top: 1px solid var(--edge); padding-top: 10px; }
-.key-markers button { height: 30px; min-height: 30px; padding: 4px 7px; font-size: 12px; }
 .key-anchor { position: absolute; width: 22px; height: 22px; border: 2px solid var(--mint); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 
 .precision-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-block: .75rem; }
@@ -324,3 +323,17 @@ button.precision-edge { width: min(9px, 35%); height: 100%; min-height: 0; paddi
 [data-vfx-preset=icons] .preset-glyph { width: 8px; height: 8px; margin: 5px 0 12px 7px; box-shadow: -6px 0 0 -2px currentColor,6px 0 0 -2px currentColor; transform: rotate(45deg); }
 @media (max-width: 690px) { .workspace-name { display: none; } }
 @media (max-width: 400px) { .mast { padding-inline: 8px; } }
+
+.precision-labels { grid-template-rows: 24px calc(var(--vfx-lanes) * var(--fx-row)) 29px 37px 27px repeat(3, 29px); }
+.precision-keys { position: relative; height: 29px; border-bottom: 1px solid #303540; background: #1c1d25; cursor: crosshair; }
+.key-track-span { position: absolute; top: 14px; height: 1px; background: #84645e; pointer-events: none; }
+button.vfx-key, button.vfx-key[aria-pressed=true]:not(.apply) {
+  position: absolute; z-index: 3; top: 2px; width: 22px; height: 24px; transform: translateX(-50%);
+  min-height: 0; padding: 0; border: 0; background: transparent; color: #ffb29e;
+  cursor: grab; touch-action: none;
+}
+button.vfx-key::before { content: ''; display: block; width: 9px; height: 9px; margin: auto; border: 1px solid currentColor; transform: rotate(45deg); background: #5c3b37; }
+button.vfx-key[aria-pressed=true]::before, button.vfx-key:hover::before { background: #ff9d89; border-color: #fff6ef; }
+button.vfx-key:active { cursor: grabbing; }
+button.vfx-key:disabled { cursor: default; }
+.key-editor label:has(#keyEase) { grid-column: span 2; }

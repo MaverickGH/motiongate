@@ -116,5 +116,18 @@ class ShowcaseTests(unittest.TestCase):
         self.assertLessEqual(max(abs(actual-desired/4) for actual,desired in zip(rendered,box)), 3)
         self.assertLessEqual(abs(result.getpixel((150,140))[3]-179),1)
         self.assertEqual(result.getpixel((117,117))[3],0)
+        first, last = effect['transform_keys']
+        for ease, fraction in [('ease-in', .25**3), ('ease-out', 1-.75**3), ('ease-in-out', .15625)]:
+            first.update(ease=ease, ease_strength=.6)
+            validate_transform(effect)
+            progress = .25+(fraction-.25)*.6
+            expected = (500+200*progress, 500+120*progress, 1+.8*progress, 90*progress, 1-.6*progress)
+            for actual, desired in zip(pose(effect, .5), expected):
+                self.assertAlmostEqual(actual, desired)
+            self.assertEqual(pose(effect, 2), tuple(last[k] for k in ('x','y','scale','angle','opacity')))
+        first['ease_strength'] = 1.2
+        with self.assertRaisesRegex(ValueError, 'плавности'):
+            validate_transform(effect)
+        first['ease_strength'] = 1
         effect['transform_keys'][1]['opacity']=0
         self.assertIsNone(transform(self.motion, effect, frame, 2).getbbox())

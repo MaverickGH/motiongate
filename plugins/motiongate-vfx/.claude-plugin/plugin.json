@@ -2,7 +2,7 @@
   "name": "motiongate-vfx",
   "displayName": "MotionGate \u00b7 Legion VFX Suite",
   "description": "Ruby timeline editor with clips, three audio buses, VFX keyframes, autosave and portable ZIP projects. Python + FFmpeg.",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "author": {
     "name": "MaverickGH"
   },

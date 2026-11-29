@@ -5,6 +5,7 @@ from math import cos, isfinite, radians, sin
 from PIL import Image
 
 PROPERTIES = ('x', 'y', 'scale', 'angle', 'opacity')
+EASINGS = ('linear', 'ease-in', 'ease-out', 'ease-in-out')
 LIMITS = ((-1080, 2160), (-1920, 3840), (.05, 5), (-3600, 3600), (0, 1))
 ANCHORS = {'panel': (540, 1230), 'editorial': (540, 1209), 'icon-strip': (540, 1220), 'diagram': (540, 630), 'phone-showcase': (540, 824), 'cta': (540, 1162)}
 
@@ -34,6 +35,12 @@ def validate_transform(effect):
         raise ValueError('Неверный центр преобразования VFX')
     previous = effect['start']-1
     for key in keys:
+        if not isinstance(key, dict):
+            raise ValueError('Неверный формат ключа')
+        strength = key.get('ease_strength', 1)
+        if (key.get('ease', 'linear') not in EASINGS or
+            type(strength) not in (int, float) or not isfinite(strength) or not 0 <= strength <= 1):
+            raise ValueError('Неверная кривая или сила плавности ключа')
         at = key.get('at')
         if (type(at) not in (int, float) or not isfinite(at) or at <= previous or
             not effect['start']-1e-6 <= at < effect['end']):
@@ -45,6 +52,20 @@ def validate_transform(effect):
         previous = at
 
 
+def segment_progress(key, p):
+    ease = key.get('ease')
+    if ease == 'ease-in':
+        shaped = p*p*p
+    elif ease == 'ease-out':
+        rest = 1-p
+        shaped = 1-rest*rest*rest
+    elif ease == 'ease-in-out':
+        shaped = p*p*(3-2*p)
+    else:
+        return p
+    return p + (shaped-p)*key.get('ease_strength', 1)
+
+
 def pose(effect, t):
     keys = effect.get('transform_keys')
     ox, oy = anchor(effect)
@@ -54,7 +75,8 @@ def pose(effect, t):
     a = keys[max(0, right-1)]
     b = keys[min(right, len(keys)-1)]
     p = (t-a['at'])/(b['at']-a['at']) if a is not b else 0
-    return tuple(a[k]+(b[k]-a[k])*p for k in PROPERTIES)
+    progress = segment_progress(a, p)
+    return tuple(a[k]+(b[k]-a[k])*progress for k in PROPERTIES)
 
 
 def transform(motion, effect, layer, t):
