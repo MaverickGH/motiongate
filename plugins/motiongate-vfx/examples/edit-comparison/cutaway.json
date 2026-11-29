@@ -3,7 +3,8 @@
     "captions": {
       "size": 96,
       "bottom": 1650,
-      "style": "editorial"
+      "style": "editorial",
+      "max_width": 946
     }
   },
   "effects": [
