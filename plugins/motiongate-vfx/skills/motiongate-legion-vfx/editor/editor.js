@@ -62,6 +62,7 @@ function setBusy(value) {
   }
   syncKeyActions();
   $('redo').disabled = value || !project?.redo_available;
+  $('lookTools').disabled = value || beforeMode;
   $('gradeFields').disabled = value || beforeMode;
   $('capsLookFields').disabled = value || beforeMode;
   $('clipTools').disabled = value || beforeMode;
@@ -722,6 +723,7 @@ function workspaceTab(name, focus = false) {
     $(peer.getAttribute('aria-controls')).hidden = !active;
   }
   if (focus) tab.focus();
+  if (tab.parentElement.closest('.workspace-inspector')) $('lookTools').hidden = !['look','caps'].includes(name);
   drawCapsHandle();
   drawReferenceMarks();
 }
@@ -762,6 +764,7 @@ function clipSelection(id, open = false) {
   }
   for (const row of $('clipList').children) row.hidden = row.dataset.clip !== id;
   $('clipInspectorEmpty').hidden = id !== null;
+  $('editClipLook').hidden = id === null;
   if (open) workspaceTab('clip');
   trimButtons();
 }
@@ -990,7 +993,9 @@ function syncPrecision() {
   $('montageClips').replaceChildren(...montageClips.map((clip,index) => {
     const bar = rangeBlock('precision-clip', clip.start, clip.end);
     bar.dataset.clip = clip.id;
-    bar.title = `${clip.label} · кадры исходника ${clip.in}–${clip.out-1}`;
+    bar.dataset.look = Boolean(clip.look);
+    const lookLabel = clip.look ? ' · своё оформление' : '';
+    bar.title = `${clip.label} · кадры исходника ${clip.in}–${clip.out-1}${lookLabel}`;
     bar.append(clipFace(clip,index));
     for (const [edge,label] of [['in','Вход'], ['out','Выход']]) {
       const grip = document.createElement('button');
@@ -1250,6 +1255,7 @@ function referenceControls() {
   }
   $('applyReferenceLook').disabled = busy || beforeMode ||
     !['takeColor','takeCaps'].some(id => $(id).checked && !$(id).disabled);
+  $('referenceLookScope').disabled = busy || beforeMode || !project;
   $('scanReference').disabled = busy || !project;
   $('applyReference').disabled = busy || beforeMode || referencePlan?.revision !== project?.revision ||
     !(referencePlan?.frames.length || referencePlan?.effects.length);
@@ -1472,14 +1478,15 @@ $('applyReferenceLook').addEventListener('click', () => run(async () => {
   const takeColor = $('takeColor').checked && reference.look?.color;
   const takeCaps = $('takeCaps').checked && reference.look?.caps;
   const look = {};
+  const clip = targetClip();
   if (takeColor) {
-    const result = await api('/api/reference/color', {revision:project.revision,color:takeColor});
+    const result = await api('/api/reference/color', {revision:project.revision,color:takeColor,clip:clip?.id});
     if (result.revision !== project.revision) throw new Error('Проект изменился. Обновите страницу.');
     look.color_grade = result.grade;
   }
   if (takeCaps) look.caption_look = {...capsSettings(),...takeCaps};
   workspaceTab(takeCaps ? 'caps' : 'look');
-  await commit({kind:'project-look',look},takeCaps ? captionPreviewTime() : time);
+  await commitLook(look, Boolean(takeCaps));
 }));
 
 function clipRow(clip, index, offset) {
@@ -2306,7 +2313,7 @@ function restoreHistory(action) {
     const [start,end] = result.interval;
     allIssues = null;
     allHead = null;
-    await seek(time >= start && time < end ? time : start, true);
+    await seek(start === end || (time >= start && time < end) ? time : start, true);
     message(`${action === 'redo' ? 'Повторено' : 'Отменено'} · ${$('status').textContent}`);
   });
 }
@@ -2344,6 +2351,15 @@ const neutralGrade = {exposure:0,contrast:1,saturation:1,warmth:0,tint:0};
 const defaultCaps = {style:'editorial',font_role:'ubuntu-bold',size:96,bottom:1690,
   text:'#fff9ed',accent:'#ff6559',plate_color:'#0c0e13',plate_alpha:225};
 
+let lookScope = '';
+function targetClip() {
+  return montageClips.find(clip => clip.id === lookScope);
+}
+
+function gradeSettings() {
+  return targetClip()?.look?.color_grade ?? project.timeline.color_grade ?? neutralGrade;
+}
+
 function capsSettings() {
   const config = project.look_defaults || {};
   const settings = {...defaultCaps,...config.captions};
@@ -2356,33 +2372,145 @@ function capsSettings() {
         !/^#[0-9a-f]{6}$/i.test(settings[key])) settings[key] = defaultCaps[key];
   }
   return Object.fromEntries(Object.keys(defaultCaps).map(key => [key,
-    project.timeline.caption_look?.[key] ?? settings[key]]));
+    targetClip()?.look?.caption_look?.[key] ?? project.timeline.caption_look?.[key] ?? settings[key]]));
 }
 
 function syncLookForms() {
-  const grade = project.timeline.color_grade || neutralGrade;
+  if (lookScope && !targetClip()) lookScope = '';
+  for (const id of ['lookScope','referenceLookScope']) {
+    const select = $(id);
+    select.replaceChildren(option('', 'Весь проект'), ...montageClips.map(clip =>
+      option(clip.id, `${clock(clip.start/project.fps)} · ${clip.label}`)));
+    select.value = lookScope;
+  }
+  const clip = targetClip();
+  const own = clip?.look;
+  $('lookSource').textContent = clip ?
+    `Цвет: ${own?.color_grade ? 'клип' : 'проект'} · CAPS: ${own?.caption_look ? 'клип' : 'проект'}` :
+    'Настройки проекта используются клипами без своих правок.';
+  $('inheritGrade').hidden = !own?.color_grade;
+  $('inheritCaps').hidden = !own?.caption_look;
+  syncLookPresets();
+  const grade = gradeSettings();
   for (const key of Object.keys(neutralGrade)) $('gradeForm').elements[key].value = grade[key] ?? neutralGrade[key];
   for (const [key,value] of Object.entries(capsSettings())) {
     $('capsLookForm').elements[key].value = key === 'plate_alpha' ? Math.round(value*100/255) : value;
   }
 }
 
-function captionPreviewTime() {
-  if (visibleCaps()) return time;
+function inTargetClip(at, clip) {
+  const frame = Math.floor(at*project.fps+1e-7);
+  return !clip || (frame >= clip.start && frame < clip.end);
+}
+
+function captionPreviewTime(clip = targetClip()) {
+  if (inTargetClip(time,clip) && visibleCaps()) return time;
   const candidates = project.captions.map(cue => ({
     frameTime:Math.ceil(cue.start*project.fps-1e-6)/project.fps, end:cue.end
-  })).filter(cue => cue.frameTime < cue.end);
-  return (candidates.find(cue => cue.frameTime >= time) || candidates[0])?.frameTime ?? time;
+  })).filter(cue => cue.frameTime < cue.end && inTargetClip(cue.frameTime,clip));
+  return (candidates.find(cue => cue.frameTime >= time) || candidates[0])?.frameTime ??
+    (clip ? clip.start/project.fps : time);
 }
+
+function lookPreviewTime(captions) {
+  const clip = targetClip();
+  if (captions) return captionPreviewTime(clip);
+  return inTargetClip(time,clip) ? time : clip.start/project.fps;
+}
+
+function commitLook(look, captions = false) {
+  const clip = targetClip();
+  const edit = clip ? {kind:'clip-look',clip:clip.id,look} : {kind:'project-look',look};
+  return commit(edit,lookPreviewTime(captions));
+}
+
+function selectLookScope(id, panel) {
+  lookScope = id;
+  if (panel) workspaceTab(panel);
+  syncLookForms();
+  const at = lookPreviewTime($('tab-caps').getAttribute('aria-selected') === 'true');
+  if (at !== time) run(() => seek(at));
+  else drawCapsHandle();
+}
+for (const id of ['lookScope','referenceLookScope']) {
+  $(id).addEventListener('change', event => selectLookScope(event.target.value));
+}
+$('editClipLook').addEventListener('click', () => selectLookScope(selectedClip,'look'));
+for (const [id,inherit] of [['inheritGrade','color_grade'],['inheritCaps','caption_look']]) {
+  $(id).addEventListener('click', () => {
+    const clip = targetClip();
+    if (clip) run(() => commit({kind:'clip-look',clip:clip.id,inherit},lookPreviewTime(inherit === 'caption_look')));
+  });
+}
+
+function selectedLookPreset() {
+  return project?.look_presets?.find(preset => preset.id === $('lookPresets').value);
+}
+
+function syncLookPresets() {
+  const select = $('lookPresets');
+  const id = select.value;
+  select.replaceChildren(option('', 'Выберите пресет'),...(project.look_presets || []).map(preset => option(preset.id,preset.name)));
+  select.value = [...select.options].some(entry => entry.value === id) ? id : '';
+  updatePresetButtons();
+}
+function updatePresetButtons() {
+  const inactive = !selectedLookPreset();
+  for (const id of ['applyLookPreset','deleteLookPreset','downloadLookPreset']) $(id).disabled = inactive;
+}
+$('lookPresets').addEventListener('change',updatePresetButtons);
+$('lookPresetForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = $('lookPresetName').value.trim();
+  const look = {color_grade:gradeSettings(),caption_look:capsSettings()};
+  run(async () => {
+    await commit({kind:'look-preset-save',name,look});
+    $('lookPresetName').value = '';
+    $('lookPresets').value = project.look_presets.find(preset => preset.name === name).id;
+    updatePresetButtons();
+  });
+});
+$('applyLookPreset').addEventListener('click', () => {
+  const preset = selectedLookPreset();
+  if (preset) run(() => commitLook(preset.look, $('tab-caps').getAttribute('aria-selected') === 'true'));
+});
+$('deleteLookPreset').addEventListener('click', () => {
+  const preset = selectedLookPreset();
+  if (preset) run(() => commit({kind:'look-preset-delete',id:preset.id}));
+});
+$('downloadLookPreset').addEventListener('click', () => {
+  const preset = selectedLookPreset();
+  if (!preset) return;
+  const {name,look} = preset;
+  const url = URL.createObjectURL(new Blob([JSON.stringify({format:'motiongate-look@1',name,look},null,2)],{type:'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'motiongate-look.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+});
+$('importLookPreset').addEventListener('change', event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  run(async () => {
+    if (file.size > 64*1024) throw new Error('Выберите пресет JSON до 64 КБ.');
+    let preset;
+    try { preset = JSON.parse(await file.text()); }
+    catch (_) { throw new Error('Не удалось прочитать пресет JSON.'); }
+    if (preset?.format !== 'motiongate-look@1') throw new Error('Нужен JSON-пресет MotionGate.');
+    await commit({kind:'look-preset-save',name:preset.name,look:preset.look});
+  });
+});
 
 $('gradeForm').addEventListener('submit', event => {
   event.preventDefault();
   const color_grade = Object.fromEntries(Object.keys(neutralGrade).map(key =>
     [key, $('gradeForm').elements[key].valueAsNumber]));
-  run(() => commit({kind:'project-look', look:{color_grade}}));
+  run(() => commitLook({color_grade}));
 });
 $('neutralGrade').addEventListener('click', () =>
-  run(() => commit({kind:'project-look',look:{color_grade:neutralGrade}})));
+  run(() => commitLook({color_grade:neutralGrade})));
 $('capsLookForm').addEventListener('submit', event => {
   event.preventDefault();
   const fields = $('capsLookForm').elements;
@@ -2391,7 +2519,7 @@ $('capsLookForm').addEventListener('submit', event => {
   const oldAlpha = capsSettings().plate_alpha;
   caption_look.plate_alpha = caption_look.plate_alpha === Math.round(oldAlpha*100/255) ?
     oldAlpha : Math.round(caption_look.plate_alpha*255/100);
-  run(() => commit({kind:'project-look',look:{caption_look}},captionPreviewTime()));
+  run(() => commitLook({caption_look},true));
 });
 
 let capsDrag;
@@ -2402,6 +2530,7 @@ function visibleCaps() {
 function drawCapsHandle() {
   const item = visibleCaps();
   const show = !busy && !beforeMode && !sourceMode && video.paused && item &&
+    inTargetClip(time,targetClip()) &&
     $('tab-caps').getAttribute('aria-selected') === 'true';
   $('capsHandle').hidden = !show;
   if (show && !capsDrag) place($('capsHandle'),item.bounds);

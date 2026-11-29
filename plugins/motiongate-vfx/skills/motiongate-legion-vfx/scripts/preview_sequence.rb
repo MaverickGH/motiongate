@@ -37,9 +37,29 @@ module MotionGate
     def view(state)
       sequence = state['sequence'] || seed(state)
       visible_clips = sequence['clips'].map do |clip|
-        clip.reject { |key, _| %w[captions file mask].include?(key) }.merge('caption_count' => clip.fetch('captions').length)
+        clip.reject { |key, _| %w[captions file mask].include?(key) }.merge(
+          'caption_count' => clip.fetch('captions').length, 'look' => state.fetch('clip_looks', {})[clip.fetch('id')])
       end
       sequence.merge('clips' => visible_clips)
+    end
+
+    def clip_interval(state, id)
+      clip, offset = ranges(state).find { |item, _| item['id'] == id }
+      raise InvalidEdit, 'Клип не найден' unless clip
+
+      [seconds(offset), seconds(offset+clip.fetch('out')-clip.fetch('in'))]
+    end
+
+    def look_ranges(state)
+      looks = state.fetch('clip_looks', {})
+      return [] if looks.empty?
+
+      ranges(state).map do |clip, offset|
+        look = looks[clip.fetch('id')]
+        next unless look
+
+        look.merge('start' => seconds(offset), 'end' => seconds(offset+clip.fetch('out')-clip.fetch('in')))
+      end.compact
     end
 
     def upload(extension)
@@ -122,7 +142,7 @@ module MotionGate
         at = edit_frame(data, 'at', clip.fetch('frames'))
         raise InvalidEdit, 'Поставьте курсор внутри клипа' unless clip['in'] < at && at < clip['out']
 
-        split_clip(clips, tracks, clip, at)
+        split_clip(state, clips, tracks, clip, at)
       when 'clip-framing'
         clip = find(clips, data.fetch('id'))
         zoom = numeric(data.fetch('zoom'), 1, 1.4)
@@ -138,6 +158,7 @@ module MotionGate
         raise InvalidEdit, 'В монтаже должен остаться хотя бы один клип' if clips.length == 1
 
         clips.delete(find(clips, data.fetch('id')))
+        state['clip_looks']&.delete(data.fetch('id'))
         tracks.each_value { |track| track['items'].reject! { |item| item['clip'] == data['id'] } }
       else
         audio_edit(state, tracks, data)
@@ -261,10 +282,12 @@ module MotionGate
       cues.none? { |cue| cue['start'] < at-1e-7 && at+1e-7 < cue['end'] }
     end
 
-    def split_clip(clips, tracks, clip, at)
+    def split_clip(state, clips, tracks, clip, at)
       copy = clip.merge('in' => at, 'id' => SecureRandom.hex(8))
       clip['out'] = at
       clips.insert(clips.index(clip)+1, copy)
+      looks = state['clip_looks']
+      looks[copy['id']] = looks[clip['id']].dup if looks&.key?(clip['id'])
       tracks.each_value do |track|
         attached = track['items'].select { |item| item['clip'] == clip['id'] }
         track['items'].concat(attached.map { |item| item.merge('clip' => copy['id'], 'id' => SecureRandom.hex(8)) })
@@ -292,7 +315,7 @@ module MotionGate
         clip, offset = ranges(state).find do |item, position|
           position < cut && cut < position+item['out']-item['in']
         end
-        split_clip(clips, tracks, clip, clip['in']+cut-offset)
+        split_clip(state, clips, tracks, clip, clip['in']+cut-offset)
       end
       return if zoom == 1
 
@@ -310,7 +333,7 @@ module MotionGate
 
     def ranges(state)
       cursor = 0
-      state.fetch('sequence').fetch('clips').map do |clip|
+      (state['sequence'] || seed(state)).fetch('clips').map do |clip|
         pair = [clip, cursor]
         cursor += clip['out']-clip['in']
         pair

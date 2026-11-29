@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 3.0 · Редактор превью</title>
+  <title>MotionGate 3.1 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.0</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.1</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -72,6 +72,7 @@
       <p id="referencePreviewError" class="quiet" hidden>Браузер не воспроизводит этот формат. Список склеек доступен.</p>
       <fieldset id="referenceLook" class="showcaseGroup look-fields">
         <legend>Цвет и стиль CAPS</legend>
+        <label>Применить к <select id="referenceLookScope"></select></label>
         <label class="head-toggle"><input id="takeColor" type="checkbox"> Цвет видео</label>
         <label class="head-toggle"><input id="takeCaps" type="checkbox"> Оформление CAPS</label>
         <p id="referenceLookStatus" class="quiet" aria-live="polite"></p>
@@ -160,10 +161,31 @@
         <button type="button" id="tab-audio" role="tab" aria-controls="scope-audio" aria-selected="false" data-workspace-tab="audio">Звук</button>
         <button type="button" id="tab-check" role="tab" aria-controls="scope-check" aria-selected="false" data-workspace-tab="check">Проверка</button>
       </div>
+      <fieldset id="lookTools" class="showcaseGroup look-tools" hidden>
+        <label>Область правки <select id="lookScope"></select></label>
+        <p id="lookSource" class="quiet"></p>
+        <details>
+          <summary>Пресеты цвета и CAPS</summary>
+          <form id="lookPresetForm">
+            <label>Название <input id="lookPresetName" type="text" maxlength="64" required></label>
+            <button>Сохранить текущее оформление</button>
+          </form>
+          <label>Пресет <select id="lookPresets"></select></label>
+          <div class="look-preset-actions">
+            <button id="applyLookPreset" type="button">Применить</button>
+            <button id="deleteLookPreset" type="button">Удалить</button>
+            <button id="downloadLookPreset" type="button">Скачать JSON</button>
+          </div>
+          <label>Импорт пресета <input id="importLookPreset" type="file" accept=".json,application/json"></label>
+        </details>
+      </fieldset>
 <div id="scope-clip" class="workspace-pane" role="tabpanel" aria-labelledby="tab-clip">
 <section class="clip-inspector"><h2>Клип</h2>
   <p id="clipInspectorEmpty" class="quiet">Выберите клип на таймлайне.</p>
-  <fieldset id="clipInspector" class="showcaseGroup"><ol id="clipList" class="media-list"></ol></fieldset>
+  <fieldset id="clipInspector" class="showcaseGroup">
+    <button id="editClipLook" type="button">Цвет и CAPS клипа</button>
+    <ol id="clipList" class="media-list"></ol>
+  </fieldset>
 </section></div>
 <div id="scope-look" class="workspace-pane" role="tabpanel" aria-labelledby="tab-look" hidden>
   <section>
@@ -179,6 +201,7 @@
         </div>
         <button class="apply">Применить цвет</button>
         <button id="neutralGrade" type="button">Нейтральный цвет</button>
+        <button id="inheritGrade" type="button" hidden>Взять цвет проекта</button>
       </fieldset>
     </form>
   </section>
@@ -206,6 +229,7 @@
             </div>
             <label>Непрозрачность плашки, % <input name="plate_alpha" type="number" min="0" max="100" required></label>
             <button class="apply">Применить стиль CAPS</button>
+            <button id="inheritCaps" type="button" hidden>Взять стиль CAPS проекта</button>
           </fieldset>
         </form>
         <label for="cue">Реплика</label>

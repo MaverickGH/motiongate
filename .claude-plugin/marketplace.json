@@ -13,7 +13,7 @@
     {
       "name": "motiongate-vfx",
       "source": "./plugins/motiongate-vfx",
-      "description": "Legion VFX Suite 3.0: Ruby editing workspace with reference color and CAPS, timeline VFX, audio checks and portable ZIP projects. Python + FFmpeg."
+      "description": "Legion VFX Suite 3.1: Ruby editing workspace with per-clip color, CAPS and portable look presets, timeline VFX, audio checks and portable ZIP projects. Python + FFmpeg."
     }
   ]
 }

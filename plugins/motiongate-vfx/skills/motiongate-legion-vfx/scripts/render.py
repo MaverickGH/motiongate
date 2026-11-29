@@ -71,7 +71,7 @@ class Layout:
                 d.rounded_rectangle(tuple(v*self.s for v in (115,yy,965,yy+4)),radius=2*self.s,fill='#42464d')
                 d.rounded_rectangle(tuple(v*self.s for v in (115,yy,115+850*prog,yy+4)),radius=2*self.s,fill=CORAL)
         if a<1: img.paste(Image.blend(original,img,max(0,a)))
-    def draw(self,img,t,caption_bottom=None):
+    def draw(self,img,t,caption_bottom=None,caption_renderer=None):
         # All coordinates below use 1080-wide design space.
         for e in self.timeline:
             if e['start']<=t<e['end']: self.effect(img,e,t)
@@ -81,10 +81,7 @@ class Layout:
         if index>=0:
             c=self.captions[index]
             if c['start']<=t<c['end']:
-                if caption_bottom is None:
-                    self.caption_renderer.draw(img,c,t)
-                else:
-                    self.caption_renderer.draw(img,c,t,bottom=caption_bottom)
+                (caption_renderer or self.caption_renderer).draw(img,c,t,bottom=caption_bottom)
         return img
 
 def main():

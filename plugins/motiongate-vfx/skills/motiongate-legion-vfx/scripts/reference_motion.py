@@ -7,7 +7,7 @@ from PIL import Image,ImageDraw,ImageOps
 from render import Layout,probe
 from effects import Motion,EFFECT_TYPES
 from effect_transform import pose, validate_transform
-from caption_layout import write_srt
+from caption_layout import CaptionRenderer, write_srt
 from screen_sequence import validate_sequence
 from font_roles import validate_font_roles
 from presenter_stage import validate_stage
@@ -90,6 +90,47 @@ def color_matrix(settings):
     return tuple(matrix)
 
 
+class ClipLooks:
+    """Resolve half-open sequence ranges in the same design space as the project."""
+    def __init__(self, ranges, duration, grade, default_renderer, caption_style, caption_size):
+        self.starts = []
+        self.ranges = []
+        self.default = (grade, default_renderer)
+        renderers = {}
+        previous_end = 0
+        if not isinstance(ranges,list):
+            raise ValueError('Clip looks must be an array of ordered ranges')
+        for item in ranges:
+            start,end = item['start'],item['end']
+            if not (previous_end <= start < end <= duration+.02):
+                raise ValueError('Clip looks must be ordered and within the montage')
+            previous_end = end
+            matrix = color_matrix(item['color_grade']) if 'color_grade' in item else grade
+            renderer = self.default[1]
+            if 'caption_look' in item:
+                settings = {**default_renderer.cfg,**item['caption_look']}
+                validate_font_roles({'caption':settings['font_role']})
+                if caption_style:
+                    settings['style'] = caption_style
+                if caption_size:
+                    settings['size'] = caption_size
+                settings['min_size'] = min(settings.get('min_size',84),settings['size'])
+                key = json.dumps(settings,sort_keys=True)
+                if key not in renderers:
+                    renderers[key] = CaptionRenderer(default_renderer.w,default_renderer.h,default_renderer.font_path,settings)
+                renderer = renderers[key]
+            self.starts.append(start)
+            self.ranges.append((end,matrix,renderer))
+
+    def at(self,t):
+        index = bisect_right(self.starts,t+1e-8)-1
+        if index >= 0:
+            end,matrix,renderer = self.ranges[index]
+            if t+1e-8 < end:
+                return matrix,renderer
+        return self.default
+
+
 def demo_stage(w,h,t,brand,label=None):
     img=Image.new('RGB',(w,h),'#14171e');d=ImageDraw.Draw(img);s=w/1080
     if label:
@@ -167,21 +208,23 @@ def main():
             for screen in effect['screens']:
                 motion.resolve(screen['image'])
         validate_graphic_assets(motion, effect)
+    cap=Layout(w,h,captions,[],font,caption_cfg)
+    looks = ClipLooks(data.get('clip_looks',[]),duration,grade,cap.caption_renderer,a.caption_style,a.caption_size)
     if a.validate_only:return
     start=a.still if a.still is not None else a.start
     if not 0<=start<duration:raise ValueError('Start outside source')
     count=1 if a.still is not None else round(min(duration-start,a.limit or duration)*a.fps)
-    cap=Layout(w,h,captions,[],font,caption_cfg)
     audit={'width':w,'height':h,'fps':a.fps,'frames':count,'fonts':roles,'caption_layout':[],'mask_mode':'graphic demo' if a.demo else 'provided per-frame matte','effects':[e['type'] for e in effects]}
     caption_stages=[e for e in effects if e['type']=='browser' and e.get('variant')=='presenter-stage' and e.get('caption_bottom') is not None]
     for c in captions:
-        l=cap.caption_renderer.layout(c);audit['caption_layout'].append(dict(text=c['text'],start=c['start'],font_size=l['font_size'],lines=len(l['lines']),bounds=l['bounds'],display_lines=[' '.join(c['words'][j]['text'] for j in line['indices']) for line in l['lines']],review=l['overflow_below_min']))
+        caption_renderer = looks.at(c['start'])[1]
+        l=caption_renderer.layout(c);audit['caption_layout'].append(dict(text=c['text'],start=c['start'],font_size=l['font_size'],lines=len(l['lines']),bounds=l['bounds'],display_lines=[' '.join(c['words'][j]['text'] for j in line['indices']) for line in l['lines']],review=l['overflow_below_min']))
         positions=sorted({e['caption_bottom'] for e in caption_stages if e['start']<c['end'] and e['end']>c['start']})
         if positions:
             audit['caption_layout'][-1]['scene_bounds']=[
-                {'bottom':bottom,'bounds':cap.caption_renderer.layout(c,bottom)['bounds']} for bottom in positions
+                {'bottom':bottom,'bounds':caption_renderer.layout(c,bottom)['bounds']} for bottom in positions
             ]
-    if a.srt_out:write_srt(a.srt_out,captions,cap.caption_renderer)
+    if a.srt_out:write_srt(a.srt_out,captions,cap.caption_renderer,lambda cue:looks.at(cue['start'])[1])
     check=PreviewCheck(start,a.fps) if a.preview_check else None
     out=Path(a.output);out.parent.mkdir(parents=True,exist_ok=True)
     def decoder(file,pix):return subprocess.Popen(['ffmpeg','-v','error','-ss',str(start),'-i',file,'-an','-vf',f'scale={w}:{h},fps={a.fps}','-frames:v',str(count),'-f','rawvideo','-pix_fmt',pix,'pipe:1'],stdout=subprocess.PIPE)
@@ -200,8 +243,9 @@ def main():
                 raw=source.stdout.read(w*h*3);rawmask=masks.stdout.read(w*h)
                 if len(raw)!=w*h*3 or len(rawmask)!=w*h:raise RuntimeError(f'Source/matte EOF at frame {i}/{count}')
                 original=Image.frombytes('RGB',(w,h),raw);mask=Image.frombytes('L',(w,h),rawmask)
-            if grade is not None:
-                original=original.convert('RGB',grade)
+            matrix,caption_renderer = looks.at(t)
+            if matrix is not None:
+                original=original.convert('RGB',matrix)
             active=sorted(((index,e) for index,e in enumerate(effects) if e['start']<=t<e['end']),
                           key=lambda indexed:indexed[1].get('z_index',0));back=front=None
             stage_active=any(e['type']=='browser' and e.get('variant')=='presenter-stage' for _,e in active)
@@ -235,13 +279,13 @@ def main():
             if front is not None:img=Image.alpha_composite(img.convert('RGBA'),front).convert('RGB')
             position=next((e['caption_bottom'] for _,e in reversed(active)
                 if e['type']=='browser' and e.get('variant')=='presenter-stage' and e.get('caption_bottom') is not None),None)
-            img=cap.draw(img,t) if position is None else cap.draw(img,t,caption_bottom=position)
+            img=cap.draw(img,t,caption_bottom=position,caption_renderer=caption_renderer)
             if check is not None:
                 items=frame_items(active,t,cfg,crop)
                 index=bisect_right(cap.starts,t)-1
                 if index>=0 and t<captions[index]['end']:
                     cue=captions[index]
-                    layout=cap.caption_renderer.layout(cue,position)
+                    layout=caption_renderer.layout(cue,position)
                     items.append({'id':f'caption:{cue["start"]:.6f}', 'label':cue['text'],
                                   'bounds':[v/f for v,f in zip(layout['bounds'],[w/1080,h/1920]*2)],
                                   'guide':True,'readability':layout['overflow_below_min']})

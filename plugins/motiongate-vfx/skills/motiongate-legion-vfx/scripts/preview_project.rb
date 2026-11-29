@@ -438,7 +438,7 @@ module MotionGate
                   'recovered' => @recovered, 'checkpoints' => @store.checkpoints)
     end
 
-    def match_color(revision, color)
+    def match_color(revision, color, clip = nil)
       state = @lock.synchronize do
         raise Conflict, 'Проект уже изменился. Обновите страницу.' unless revision == @state.fetch('revision')
 
@@ -455,9 +455,10 @@ module MotionGate
       else
         width,height = [270,480]
       end
-      seconds = [120,@sequence.seconds(@sequence.frame_count(state))].min
+      first, last = clip ? @sequence.clip_interval(state, clip) : [0, @sequence.seconds(@sequence.frame_count(state))]
+      seconds = [120, last-first].min
       raw, diagnostic, status = Open3.capture3(@python, File.join(__dir__, 'reference_look.py'),
-                                                file, '', width.to_s, height.to_s, seconds.to_s, 'color')
+                                                file, '', width.to_s, height.to_s, seconds.to_s, 'color', first.to_s)
       raise RenderFailure, "Не удалось измерить цвет проекта: #{diagnostic}" unless status.success?
 
       {'revision' => revision, 'grade' => PreviewLook.match(color, JSON.parse(raw).fetch('color'))}
@@ -481,7 +482,7 @@ module MotionGate
     end
 
     def sidecar(key)
-      @lock.synchronize { @state.fetch(key) }
+      @lock.synchronize { key == 'timeline' ? render_timeline(@state) : @state.fetch(key) }
     end
 
     def edit(revision, data)
@@ -490,7 +491,14 @@ module MotionGate
 
         candidate = JSON.parse(JSON.generate(@state))
         duration = @sequence.active?(@state) ? @sequence.seconds(@sequence.frame_count(@state)) : @duration
-        if PreviewSequence::KINDS.include?(data['kind'])
+        case data['kind']
+        when 'clip-look'
+          interval = @sequence.clip_interval(candidate, data.fetch('clip'))
+          PreviewLook.edit_clip(candidate, data)
+        when 'look-preset-save', 'look-preset-delete'
+          PreviewLook.edit_presets(candidate, data)
+          interval = [0, 0]
+        when *PreviewSequence::KINDS
           interval = @sequence.edit(candidate, data)
         else
           interval = Edit.new(candidate, data, duration).apply
@@ -580,7 +588,7 @@ module MotionGate
       end
 
       settings = {'width' => width, 'first' => first, 'count' => last-first}
-      @export.start(state, settings) do |timeline, captions, file|
+      @export.start(state.merge('timeline' => render_timeline(state)), settings) do |timeline, captions, file|
         command_for(state, timeline, width) + ['--start', first.fdiv(@fps).to_s, '--limit', (last-first).fdiv(@fps).to_s,
                                                '--progress', '--captions', captions, '--output', file]
       end
@@ -762,10 +770,16 @@ module MotionGate
       command
     end
 
+    def render_timeline(state)
+      timeline = state.fetch('timeline')
+      ranges = @sequence.look_ranges(state)
+      ranges.empty? ? timeline : timeline.merge('clip_looks' => ranges)
+    end
+
     def validate(state)
       Dir.mktmpdir('validate-', @cache) do |dir|
         path = File.join(dir, 'timeline.json')
-        File.write(path, JSON.generate(state.fetch('timeline')))
+        File.write(path, JSON.generate(render_timeline(state)))
         active = @sequence.active?(state)
         command = renderer(path, track: active ? nil : @head_track)
         command.concat(['--validate-duration', @sequence.seconds(@sequence.frame_count(state)).to_s]) if active
@@ -781,6 +795,7 @@ module MotionGate
       data = [start, timeline.reject { |key, _| %w[effects source_crops].include?(key) },
               timeline.fetch('source_crops', []).select(&overlaps), active.call(timeline.fetch('effects')),
               state.fetch('captions').select(&overlaps)]
+      data << @sequence.look_ranges(state).select(&overlaps)
       data << state['sequence'] if @sequence.active?(state)
       Digest::SHA256.hexdigest(JSON.generate(data))[0, 24]
     end
@@ -790,7 +805,7 @@ module MotionGate
       FileUtils.mkdir_p(dir)
       timer = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       timeline, captions, media, report = %w[timeline.json captions.json preview.mp4 check.json].map { |f| File.join(dir, f) }
-      File.write(timeline, JSON.generate(state.fetch('timeline')))
+      File.write(timeline, JSON.generate(render_timeline(state)))
       File.write(captions, JSON.generate(state.fetch('captions')))
       _, diagnostic, result = Open3.capture3(*command_for(state, timeline, @width), '--captions', captions, '--start', start.to_s,
                                               '--limit', count.fdiv(@fps).to_s, '--output', media, '--preview-check', report)

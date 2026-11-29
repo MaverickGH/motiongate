@@ -364,3 +364,10 @@ button.vfx-key:disabled { cursor: default; }
 .workspace-inspector .workspace-tabs button { flex: 1 1 auto; min-width: 0; padding-inline: 4px; }
 #capsHandle { position: absolute; z-index: 8; padding: 0; border: 1px solid var(--coral); background: transparent; border-radius: 4px; cursor: ns-resize; touch-action: none; }
 #capsHandle:hover, #capsHandle:focus-visible { background: #ff655920; }
+.look-tools { flex: 0 0 auto; min-width: 0; max-height: 55%; overflow: auto; margin: 8px 10px 0; }
+.look-tools p { margin: 4px 0 8px; }
+.look-tools details { margin-block: 6px; }
+.look-tools details label { margin-top: 7px; }
+.look-preset-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 6px; }
+.look-preset-actions button { width: auto; }
+.precision-clip[data-look=true] .clip-face { box-shadow: inset 0 -2px #77bdb5; }

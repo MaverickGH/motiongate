@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
+require 'securerandom'
+
 module MotionGate
   module PreviewLook
     COLOR = {'exposure' => [-45,45], 'contrast' => [0.65,1.55], 'saturation' => [0.4,1.8],
              'warmth' => [-30,30], 'tint' => [-25,25]}.freeze
     CAPS = {'size' => [56,150], 'bottom' => [240,1920], 'plate_alpha' => [0,255]}.freeze
+    KEYS = %w[color_grade caption_look].freeze
+    PRESET_LIMIT = 50
     STATS = %w[low mid high warm tint sat].freeze
     STYLES = %w[editorial outline punch glass].freeze
     FONTS = %w[ubuntu-bold geist-bold inter-bold inter-black].freeze
@@ -36,6 +40,38 @@ module MotionGate
       raise InvalidEdit, 'Нужны настройки цвета или CAPS' if out.empty?
 
       out
+    end
+
+    def edit_clip(state, data)
+      all = state['clip_looks'] ||= {}
+      current = all.fetch(data.fetch('clip'), {})
+      if data.key?('inherit')
+        key = data.fetch('inherit')
+        raise InvalidEdit, 'Выберите цвет или стиль CAPS' unless KEYS.include?(key)
+
+        current = current.reject { |field, _| field == key }
+      else
+        current = current.merge(look(data.fetch('look')))
+      end
+      current.empty? ? all.delete(data.fetch('clip')) : all[data.fetch('clip')] = current
+    end
+
+    def edit_presets(state, data)
+      presets = state['look_presets'] ||= []
+      if data.fetch('kind') == 'look-preset-delete'
+        raise InvalidEdit, 'Пресет не найден' unless presets.reject! { |preset| preset['id'] == data.fetch('id') }
+
+        return
+      end
+      name = data.fetch('name')
+      unless name.is_a?(String) && !name.strip.empty? && name.length <= 64 && !name.match?(/[[:cntrl:]]/)
+        raise InvalidEdit, 'Введите название пресета до 64 символов'
+      end
+      name = name.strip
+      raise InvalidEdit, 'Такое название пресета уже есть' if presets.any? { |preset| preset['name'].casecmp?(name) }
+      raise InvalidEdit, 'В проекте можно сохранить до 50 пресетов' if presets.size >= PRESET_LIMIT
+
+      presets << {'id' => SecureRandom.hex(8), 'name' => name, 'look' => look(data.fetch('look'))}
     end
 
     def match(reference, source)

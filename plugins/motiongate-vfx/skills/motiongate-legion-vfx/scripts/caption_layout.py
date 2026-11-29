@@ -100,14 +100,14 @@ class CaptionRenderer:
         return img
 
 
-def write_srt(path,cues,renderer):
+def write_srt(path,cues,renderer,renderer_for=None):
     from pathlib import Path
     def stamp(t):
         n=round(t*1000);h,n=divmod(n,3600000);m,n=divmod(n,60000);s,ms=divmod(n,1000)
         return f'{h:02}:{m:02}:{s:02},{ms:03}'
     blocks=[]
     for i,cue in enumerate(cues):
-        layout=renderer.layout(cue)
+        layout=(renderer_for(cue) if renderer_for else renderer).layout(cue)
         text='\n'.join(' '.join(cue['words'][j]['text'] for j in line['indices']) for line in layout['lines'])
         blocks.append(f"{i+1}\n{stamp(cue['start'])} --> {stamp(cue['end'])}\n{text}")
     Path(path).write_text('\n\n'.join(blocks)+'\n')

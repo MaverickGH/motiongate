@@ -16,8 +16,8 @@ except ImportError:
 LUMA = (.2126,.7152,.0722)
 
 
-def sample(path, demuxer, width, height, duration):
-    rate = min(4,48/duration)
+def sample(path, demuxer, width, height, duration, start=0):
+    rate = min(max(4,1/duration),48/duration)
     input_args = ['-protocol_whitelist','file,pipe']
     if demuxer:
         input_args += ['-f',demuxer]
@@ -31,7 +31,7 @@ def sample(path, demuxer, width, height, duration):
     ratio = 384/max(width,height)
     width,height = (max(24,round(value*ratio)) for value in (width,height))
     command = ['ffmpeg','-v','error','-nostdin','-threads','2',*input_args]
-    command += ['-i',path,'-t',str(duration),'-map','0:V:0','-vf',f'fps={rate:.6f},scale={width}:{height}',
+    command += ['-ss',str(start),'-t',str(duration),'-i',path,'-map','0:V:0','-vf',f'fps={rate:.6f},scale={width}:{height}',
                 '-an','-pix_fmt','rgb24','-f','rawvideo','-']
     data = subprocess.run(command,check=True,capture_output=True).stdout
     return np.frombuffer(data,dtype=np.uint8).reshape(-1,height,width,3)
@@ -134,10 +134,10 @@ def caption_look(frames):
                 bottom=int(np.clip(round(np.median([row['bottom'] for row in group])*1920),650,1850)))
 
 
-def measure(path, demuxer, width, height, duration, captions=True):
+def measure(path, demuxer, width, height, duration, captions=True, start=0):
     if np is None:
         return dict(color=None,caps=None)
-    frames = sample(path,demuxer,width,height,duration)
+    frames = sample(path,demuxer,width,height,duration,start)
     if cv2 is not None:
         cv2.setNumThreads(2)
     return dict(color=color_stats(frames),caps=caption_look(frames) if captions else None)
@@ -145,4 +145,5 @@ def measure(path, demuxer, width, height, duration, captions=True):
 
 if __name__=='__main__':
     path,demuxer,w,h,duration,*mode = sys.argv[1:]
-    print(json.dumps(measure(path,demuxer,int(w),int(h),float(duration),not mode),allow_nan=False))
+    start = float(mode[1]) if len(mode)>1 else 0
+    print(json.dumps(measure(path,demuxer,int(w),int(h),float(duration),not mode,start),allow_nan=False))

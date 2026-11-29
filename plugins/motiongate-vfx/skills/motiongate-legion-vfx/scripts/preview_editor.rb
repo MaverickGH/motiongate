@@ -135,7 +135,7 @@ module MotionGate
 
         json(response, 200, @project.edit(data.fetch('revision'), edit))
       when '/api/reference/color'
-        json(response, 200, @project.match_color(data.fetch('revision'), data.fetch('color')))
+        json(response, 200, @project.match_color(data.fetch('revision'), data.fetch('color'), data['clip']))
       when '/api/reference/plan'
         json(response, 200, @project.reference_plan(data.fetch('revision'), data))
       when '/api/audio-analysis'
