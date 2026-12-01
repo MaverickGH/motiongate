@@ -17,6 +17,7 @@ def validate_sequence(effect):
     if box[2] - box[0] < 320 or box[3] - box[1] < 360:
         raise ValueError('Browser sequence box needs at least 320×360 design pixels')
     previous_time = None
+    previous_shot = None
     for index, shot in enumerate(shots):
         time = shot.get('at')
         if not isinstance(time, (int, float)) or not isfinite(time):
@@ -29,12 +30,18 @@ def validate_sequence(effect):
             raise ValueError('Every browser shot needs a source image')
         if shot.get('fit', 'contain') not in ('contain', 'cover'):
             raise ValueError('Browser shot fit must be contain or cover')
-        if shot.get('transition', 'slide') not in ('cut', 'slide', 'reveal'):
-            raise ValueError('Browser shot transition must be cut, slide or reveal')
+        transition = shot.get('transition', 'slide')
+        if transition not in ('cut', 'slide', 'reveal', 'focus'):
+            raise ValueError('Browser shot transition must be cut, slide, reveal or focus')
+        if transition == 'focus' and (
+            previous_shot is None or shot['image'] != previous_shot['image'] or
+            shot.get('fit') != 'cover' or previous_shot.get('fit') != 'cover'
+        ):
+            raise ValueError('Focus needs two consecutive cover shots of the same source image')
         transition_seconds = shot.get('transition_seconds', .32)
         if not isinstance(transition_seconds, (int, float)) or not 0 <= transition_seconds <= 1:
             raise ValueError('Browser shot transition must be 0–1 seconds')
-        if index and shot.get('transition', 'slide') in ('slide', 'reveal'):
+        if index and transition in ('slide', 'reveal', 'focus'):
             next_time = shots[index+1].get('at') if index + 1 < len(shots) else effect['end']
             if isinstance(next_time, (int, float)) and time + transition_seconds >= next_time:
                 raise ValueError('Browser shot needs a stable reading interval after its transition')
@@ -43,6 +50,7 @@ def validate_sequence(effect):
             if len(crop) != 4 or not (0 <= crop[0] < crop[2] and 0 <= crop[1] < crop[3]):
                 raise ValueError('Browser shot crop must be [left, top, right, bottom] source pixels')
         previous_time = time
+        previous_shot = shot
 
 
 def _tile(primitives, shot, size):
@@ -69,6 +77,30 @@ def _tile(primitives, shot, size):
     return primitives.cache[key]
 
 
+def _focus_box(picture, shot, size):
+    left, top, right, bottom = shot.get('crop', (0,0,picture.width,picture.height))
+    if right > picture.width or bottom > picture.height:
+        raise ValueError(f'Browser crop exceeds source dimensions: {shot["image"]}')
+    width, height = right-left, bottom-top
+    aspect = size[0]/size[1]
+    if width > height*aspect:
+        margin = (width-height*aspect)/2
+        left,right = left+margin,right-margin
+    else:
+        margin = (height-width/aspect)/2
+        top,bottom = top+margin,bottom-margin
+    return left,top,right,bottom
+
+
+def _focus(primitives, previous, shot, size, progress):
+    picture = primitives.image(shot['image'])
+    a = _focus_box(picture, previous, size)
+    b = _focus_box(picture, shot, size)
+    visible = tuple(start+(end-start)*progress for start,end in zip(a,b))
+    # In-between frames are disposable. Only held shots use the tile cache.
+    return picture.resize(size,Image.Resampling.LANCZOS,box=visible)
+
+
 def render_sequence(primitives, effect, time):
     shots = effect['shots']
     index = max(0, bisect_right([shot['at'] for shot in shots], time) - 1)
@@ -79,12 +111,15 @@ def render_sequence(primitives, effect, time):
     window = Image.new('RGBA', size, '#0b1017')
     duration = shot.get('transition_seconds', .32)
     q = 1
-    if index and duration and shot.get('transition', 'slide') in ('slide', 'reveal'):
+    transition = shot.get('transition', 'slide')
+    if index and duration and transition in ('slide', 'reveal', 'focus'):
         q = smooth((time - shot['at']) / duration)
-    if q < 1:
+    if q < 1 and transition == 'focus':
+        window.alpha_composite(_focus(primitives,shots[index-1],shot,size,q))
+    elif q < 1:
         offset = round(size[0] * q)
         previous, incoming = _tile(primitives, shots[index-1], size), _tile(primitives, shot, size)
-        if shot.get('transition') == 'reveal':
+        if transition == 'reveal':
             window.alpha_composite(previous)
             if offset:
                 window.alpha_composite(incoming.crop((0, 0, offset, size[1])))
