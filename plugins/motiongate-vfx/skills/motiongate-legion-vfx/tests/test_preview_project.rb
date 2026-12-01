@@ -167,6 +167,68 @@ class PreviewProjectTest < Minitest::Test
     assert_empty sequence.reference_plan(state, edit)['frames']
   end
 
+  def test_legion_preset_holds_opening_and_anchors_its_editable_accents
+    Dir.mktmpdir do |dir|
+      state = {'captions' => [], 'timeline' => {'effects' => []}}
+      sequence = MotionGate::PreviewSequence.new(source: 'video.mp4', mask: 'mask.mkv',
+                                                  frames: 360, fps: 30, cache: dir,
+                                                  project_file: File.join(dir, 'legion.json'))
+      edit = {'kind' => 'reference-rhythm', 'preset' => 'legion', 'reference_duration' => 12,
+              'cuts' => [0.4, 1.9, 2.45, 2.7, 4, 5.3, 6.7, 9.4], 'beats' => [5.32],
+              'events' => [{'kind' => 'dip-light', 'start' => 0.6, 'end' => 0.9},
+                           {'kind' => 'dip-dark', 'start' => 3.1, 'end' => 3.3}]}
+      plan = sequence.reference_plan(state, edit)
+      assert_equal %w[opening opening], plan['rows'].first(2).map { |row| row['reason'] }
+      assert_operator plan['frames'].first, :>=, 72
+      assert plan['frames'].take_while { |f| f < 240 }.each_cons(2).all? { |a,b| b-a >= 35 }
+      assert_empty plan['effects']
+      assert_equal 'impact', plan['accents'].find { |a| a['frame'] == 159 }['sound']
+      assert plan['caption_change']
+      assert_equal [0,12], sequence.edit(state, edit)
+      assert_equal ['#e5322d', 94], state['timeline']['caption_look'].values_at('accent', 'size')
+      assert_equal 'wipe', state['timeline']['effects'].first['variant']
+      clips = state['sequence']['clips']
+      sounds = state['sequence']['tracks']['sfx']['items']
+      assert_equal plan['frames'].length, sounds.length
+      sounds.each_with_index do |item,i|
+        assert_equal clips[i+1]['id'], item['clip']
+        assert_equal plan['frames'][i].fdiv(30), item['at']
+        assert_equal 'RIFF', File.binread(sequence.package_files(state).fetch(item['file']), 4)
+      end
+      followup = sequence.reference_plan(state, edit)
+      refute followup['caption_change']
+      assert_empty followup['frames']
+      assert_empty followup['accents']
+
+      quiet = edit.merge('cuts' => [], 'events' => [], 'opening_hold' => 3.1, 'sound' => false,
+                         'transitions' => false)
+      fresh = {'captions' => [], 'timeline' => {'effects' => []}}
+      assert_equal [0,12], sequence.edit(fresh, quiet)
+      assert_equal 94, fresh['timeline']['caption_look']['size']
+      refute fresh.key?('sequence')
+    end
+  end
+
+  def test_legion_visual_cut_keeps_a_continuous_caps_cue_editable
+    cue = {'start'=>2, 'end'=>4.2, 'text'=>'ЕДИНАЯ РЕПЛИКА', 'words'=>[
+      {'start'=>2, 'end'=>3, 'text'=>'ЕДИНАЯ'}, {'start'=>3, 'end'=>4.2, 'text'=>'РЕПЛИКА'}]}
+    state = {'captions'=>[cue], 'timeline'=>{'effects'=>[]}}
+    sequence = MotionGate::PreviewSequence.new(source:'video.mp4', mask:'mask.mkv', frames:240, fps:30,
+                                              cache:Dir.tmpdir, project_file:'demo.json')
+    edit = {'kind'=>'reference-rhythm', 'preset'=>'legion', 'reference_duration'=>8,
+            'cuts'=>[2.5], 'sound'=>false, 'transitions'=>false}
+    assert_equal [75], sequence.reference_plan(state, edit)['frames']
+    sequence.edit(state, edit)
+    assert_equal [cue], state['captions']
+    interval = MotionGate::Edit.new(state, {'kind'=>'caption', 'index'=>0, 'words'=>%w[ЭТА РЕПЛИКА],
+                                           'bottom'=>1620,'size'=>94}, 8).apply
+    sequence.keep_caption_edits(state, interval)
+    edited = state['captions'].first
+    sequence.edit(state, {'kind'=>'clip-framing', 'id'=>state['sequence']['clips'][1]['id'], 'zoom'=>1.2})
+    assert_equal [edited], state['captions']
+    assert_equal [[0,75],[75,240]], sequence.view(state)['clips'].map { |clip| clip.values_at('in','out') }
+  end
+
   def test_reference_effects_can_apply_without_splitting_and_do_not_duplicate
     state = {'captions' => [], 'timeline' => {'effects' => []}}
     sequence = MotionGate::PreviewSequence.new(source: 'video.mp4', mask: 'mask.mkv',

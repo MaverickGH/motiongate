@@ -457,7 +457,7 @@ module MotionGate
                   'look_defaults' => look_defaults(state.fetch('timeline')),
                   'panel_boxes' => panel_boxes(state.fetch('timeline')),
                   'duration' => @sequence.seconds(@sequence.frame_count(state)), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
-                  'profiles' => PROFILES, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
+                  'profiles' => PROFILES, 'legion_reference_preset' => LegionPreset::DEFAULTS, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
                   'media' => @sequence.view(state), 'sequence_active' => @sequence.active?(state),
                   'image_generation' => @graphic_assets.generation_available?,
                   'recovered' => @recovered, 'checkpoints' => @store.checkpoints)

@@ -122,7 +122,7 @@ class Motion(Primitives):
    color=0 if e['variant']=='dip-dark' else 255
    return b,Image.new('RGBA',(self.w,self.h),(color,color,color,round(255*q)))
   elif typ=='transition':
-   q=clamp(u/dur);cx=-400+1900*q;band=170*math.sin(math.pi*q);l=self.empty();ImageDraw.Draw(l).polygon([((cx-band)*self.s,0),((cx+band)*self.s,0),((cx+band-350)*self.s,self.h),((cx-band-350)*self.s,self.h)],fill=CORAL)
+   q=clamp(u/dur);cx=-400+1900*q;band=170*math.sin(math.pi*q);l=self.empty();ImageDraw.Draw(l).polygon([((cx-band)*self.s,0),((cx+band)*self.s,0),((cx+band-350)*self.s,self.h),((cx-band-350)*self.s,self.h)],fill=e.get('color',CORAL))
    if .2<q<.8:self.text(l,(540,280),e.get('title',''),110,CREAM,'mt',1000)
    b,f=self.route(b,f,l,e.get('plane','behind'));fade=1
   elif typ=='terminal':

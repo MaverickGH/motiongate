@@ -1264,7 +1264,7 @@ function referenceControls() {
   $('referenceLookScope').disabled = busy || beforeMode || !project;
   $('scanReference').disabled = busy || !project;
   $('applyReference').disabled = busy || beforeMode || referencePlan?.revision !== project?.revision ||
-    !(referencePlan?.frames.length || referencePlan?.effects.length);
+    !(referencePlan?.frames.length || referencePlan?.effects.length || referencePlan?.caption_change);
 }
 
 function detectedCuts() {
@@ -1361,11 +1361,11 @@ function renderReferenceCuts() {
     view.title = score === undefined ? 'Ручная отметка' : `Скачок изображения · ${Math.round(score*100)}%`;
     const match = planned.get(at);
     const status = document.createElement('span');
-    if (match?.status === 'skipped') status.textContent = 'Пропуск';
+    if (match?.status === 'skipped') status.textContent = ({opening:'Первый план', pace:'Пауза между планами', caption:'Занято CAPS'})[match.reason] || 'Пропуск';
     else if (match) {
       const jump = mediaButton(clock(match.frame/project.fps), () => frameClick(match.frame));
       jump.title = match.status === 'existing' ? 'Уже есть склейка' :
-        match.status === 'adjusted' ? 'Сдвиг к безопасной границе CAPS' : 'Новая склейка';
+        match.status === 'adjusted' ? 'Сдвиг по темпу или таймингу CAPS' : 'Новая склейка';
       status.append(jump);
     }
     row.append(toggle,view,status);
@@ -1373,6 +1373,14 @@ function renderReferenceCuts() {
   }));
   if (focusedCut) $('referenceCuts').querySelector(`[data-reference-cut="${focusedCut}"]`)?.focus({preventScroll:true});
   drawReferenceMarks();
+}
+
+function legionReferenceSettings() {
+  if ($('referencePreset').value !== 'legion') return {};
+  return {preset:'legion', opening_hold:Number($('legionOpeningHold').value),
+    opening_min:Number($('legionOpeningMin').value), shot_min:Number($('legionShotMin').value),
+    transitions:$('legionReferenceTransitions').checked, sound:$('legionReferenceSound').checked,
+    large_caps:$('legionReferenceCaps').checked, beats:reference.audio_onsets || []};
 }
 
 async function refreshReferencePlan() {
@@ -1386,18 +1394,23 @@ async function refreshReferencePlan() {
   const summary = $('referenceSummary');
   renderReferenceCuts();
   renderReferenceEvents();
-  if (!cuts.length && !events.length) {
+  const settings = legionReferenceSettings();
+  if (!cuts.length && !events.length && !settings.large_caps) {
     summary.textContent = 'Выберите приём или добавьте склейку.';
     return;
   }
   summary.textContent = 'Распределяю склейки и приёмы по монтажу…';
   try {
-    const plan = await api('/api/reference/plan', {revision, reference_duration:reference.duration, cuts, events});
+    const plan = await api('/api/reference/plan', {revision, reference_duration:reference.duration, cuts, events, ...settings});
     if (attempt !== referenceAttempt || plan.revision !== project.revision) return;
     referencePlan = plan;
     const adjusted = plan.rows.filter(row=>row.status === 'adjusted').length;
     const skipped = plan.rows.filter(row=>row.status === 'skipped').length;
     summary.textContent = `Новых склеек: ${plan.frames.length} · приёмов: ${plan.effects.length} · сдвинуто: ${adjusted} · пропущено: ${skipped}`;
+    if (plan.accents) {
+      summary.textContent += ` · переходов Легиона: ${plan.accents.filter(a=>a.transition).length} · звуков: ${plan.accents.filter(a=>a.sound).length}`;
+      if (plan.caption_change) summary.textContent += ' · крупные CAPS';
+    }
     renderReferenceCuts();
     renderReferenceEvents();
   } catch (error) {
@@ -1431,7 +1444,7 @@ $('referenceUpload').addEventListener('submit', (event) => {
       ].join(' ');
       $('referenceResult').hidden = false;
       $('referenceSeconds').max = Math.max(.01, Math.floor((reference.duration-.001)*100)/100);
-      label.textContent = `${clock(reference.duration)} · ${reference.width} × ${reference.height}` +
+      label.textContent = `${clock(reference.duration)} · ${reference.width} × ${reference.height} · звуковых пиков: ${reference.audio_onsets?.length ?? 0}` +
         (reference.vision ? '' : ' · Для зума и графики нужен OpenCV.');
       await refreshReferencePlan();
     } catch (error) {
@@ -1440,6 +1453,22 @@ $('referenceUpload').addEventListener('submit', (event) => {
     }
   });
 });
+$('referencePreset').addEventListener('change', () => {
+  const active = $('referencePreset').value === 'legion';
+  $('legionReferenceOptions').hidden = !active;
+  $('referenceZoom').checked = active;
+  if (active && project?.legion_reference_preset && !$('legionOpeningHold').dataset.initialized) {
+    const defaults = project.legion_reference_preset;
+    $('legionOpeningHold').value = defaults.opening_hold;
+    $('legionOpeningMin').value = defaults.opening_min;
+    $('legionShotMin').value = defaults.shot_min;
+    $('legionOpeningHold').dataset.initialized = 'true';
+  }
+  refreshReferencePlan();
+});
+for (const id of ['legionOpeningHold','legionOpeningMin','legionShotMin','legionReferenceTransitions','legionReferenceSound','legionReferenceCaps']) {
+  $(id).addEventListener('change', () => refreshReferencePlan());
+}
 $('referenceSensitivity').addEventListener('change', () => refreshReferencePlan());
 $('referenceManual').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -1463,8 +1492,9 @@ referenceVideo.addEventListener('seeked', () => {
 });
 $('applyReference').addEventListener('click', () => {
   if ($('applyReference').disabled) return;
-  const {frames,effects} = referencePlan;
+  const {frames,effects,accents,caption_change} = referencePlan;
   const at = Math.min(frames[0] === undefined ? Infinity : frames[0]/project.fps, effects[0]?.start ?? Infinity);
+  const settings = legionReferenceSettings();
   const cuts = chosenReferenceCuts(), events = chosenReferenceEvents();
   run(async () => {
     const files = effects.some(({kind}) => kind === 'phone') ? [...$('referenceScreens').files] : [];
@@ -1474,8 +1504,10 @@ $('applyReference').addEventListener('click', () => {
       screens.push(await uploadScreen(file));
     }
     await commit({kind:'reference-rhythm', reference_duration:reference.duration, cuts, events, screens,
-      zoom:$('referenceZoom').checked ? 1.12 : 1}, at);
-    $('referenceStatus').textContent = `Добавлено склеек: ${frames.length}, приёмов: ${effects.length}. Можно отменить одним действием.`;
+      zoom:$('referenceZoom').checked ? (project.legion_reference_preset?.zoom ?? 1.12) : 1, ...settings}, Number.isFinite(at) ? at : 0);
+    const transitions = accents?.filter(a=>a.transition).length ?? 0;
+    const sounds = accents?.filter(a=>a.sound).length ?? 0;
+    $('referenceStatus').textContent = `Склеек: ${frames.length} · приёмов: ${effects.length + transitions} · звуков: ${sounds}${caption_change ? ' · крупные CAPS' : ''}. Можно отменить одним действием.`;
   });
 });
 

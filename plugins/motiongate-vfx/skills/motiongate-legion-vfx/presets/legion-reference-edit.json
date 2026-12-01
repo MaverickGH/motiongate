@@ -1,0 +1,17 @@
+{
+  "opening_hold": 2.4,
+  "opening_window": 8,
+  "opening_min": 1.15,
+  "shot_min": 0.75,
+  "zoom": 1.12,
+  "caption_look": {
+    "style": "editorial",
+    "font_role": "inter-black",
+    "size": 94,
+    "bottom": 1620,
+    "text": "#fff8f2",
+    "accent": "#e5322d",
+    "plate_color": "#0a111c",
+    "plate_alpha": 249
+  }
+}

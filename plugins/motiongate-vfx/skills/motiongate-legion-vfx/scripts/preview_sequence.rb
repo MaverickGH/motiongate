@@ -7,6 +7,7 @@ require 'open3'
 require 'securerandom'
 require 'tmpdir'
 require_relative 'reference_effects'
+require_relative 'legion_preset'
 
 module MotionGate
   class PreviewSequence
@@ -37,7 +38,7 @@ module MotionGate
     def view(state)
       sequence = state['sequence'] || seed(state)
       visible_clips = sequence['clips'].map do |clip|
-        clip.reject { |key, _| %w[captions file mask].include?(key) }.merge(
+        clip.reject { |key, _| %w[captions file mask caption_link].include?(key) }.merge(
           'caption_count' => clip.fetch('captions').length, 'look' => state.fetch('clip_looks', {})[clip.fetch('id')])
       end
       sequence.merge('clips' => visible_clips)
@@ -92,13 +93,7 @@ module MotionGate
     end
 
     def edit(state, data)
-      if data['kind'] == 'reference-rhythm'
-        plan = reference_plan(state, data)
-        if plan['frames'].empty?
-          apply_reference_effects(state, plan, data)
-          return [0, seconds(frame_count(state))]
-        end
-      end
+      return edit_reference(state, data) if data.fetch('kind') == 'reference-rhythm'
 
       state['sequence'] ||= seed(state)
       clips = state['sequence']['clips']
@@ -151,9 +146,6 @@ module MotionGate
         else
           clip['zoom'] = zoom
         end
-      when 'reference-rhythm'
-        apply_reference(clips, tracks, state, plan, data.fetch('zoom', 1))
-        apply_reference_effects(state, plan, data) unless plan['effects'].empty?
       when 'clip-delete'
         raise InvalidEdit, 'В монтаже должен остаться хотя бы один клип' if clips.length == 1
 
@@ -168,7 +160,11 @@ module MotionGate
     end
 
     def reference_plan(state, data)
-      duration = numeric(data.fetch('reference_duration'), 0.5, 120)
+      duration = numeric(data.fetch('reference_duration'), 0.5, LegionPreset::REFERENCE_LIMIT)
+      preset = data['preset']
+      raise InvalidEdit, 'Неизвестный пресет монтажа' unless preset.nil? || preset == 'legion'
+
+      legion = LegionPreset.new(data, @fps) if preset
       cuts = data.fetch('cuts')
       unless cuts.is_a?(Array) && cuts.length <= 60 &&
              cuts.all? { |at| at.is_a?(Numeric) && at.finite? && at.positive? && at < duration }
@@ -176,47 +172,67 @@ module MotionGate
       end
 
       total = frame_count(state)
-      clips = state['sequence'] ? ranges(state) : [[seed(state)['clips'].first, 0]]
-      joins = clips.map(&:last) << total
+      joins = ranges(state).map(&:last) << total
       minimum = [(@fps * 0.25).ceil, 1].max
       limit = (@fps * 0.45).floor
       cues = state.fetch('captions')
-      selected = []
+      selected = {}
       rows = cuts.uniq.sort.map do |at|
         requested = (at.fdiv(duration) * total).round
+        row = {'at' => at, 'requested' => requested}
         close_join = joins.min_by { |point| (point-requested).abs }
+        if legion && requested < (legion.opening_hold*@fps).ceil && (close_join.zero? || requested != close_join)
+          next row.merge('status' => 'skipped', 'reason' => 'opening')
+        end
         if (close_join-requested).abs <= [minimum-1, limit].max
-          next {'at' => at, 'requested' => requested, 'frame' => close_join, 'status' => 'existing'}
+          next row.merge('frame' => close_join, 'status' => 'existing')
         end
 
         range = [[requested-limit, minimum].max, [requested+limit, total-minimum].min]
-        candidate = (range[0]..range[1]).sort_by { |point| [(point-requested).abs, point] }.find do |point|
-          (joins + selected).none? { |used| (used-point).abs < minimum } &&
-            cut_outside_captions?(cues, seconds(point))
+        used = joins + selected.keys
+        candidates = (range[0]..range[1]).select do |point|
+          used.none? { |cut| (cut-point).abs < minimum } && (!legion || legion.paced?(point, used, total))
         end
+        ordered = candidates.sort_by { |point| [(point-requested).abs, point] }
+        candidate = ordered.find { |point| cut_outside_captions?(cues, seconds(point)) }
+        # A visual split in a continuous take can carry the same cue across the cut.
+        candidate ||= ordered.first if legion
         if candidate
-          selected << candidate
-          {'at' => at, 'requested' => requested, 'frame' => candidate, 'status' => candidate == requested ? 'cut' : 'adjusted'}
+          selected[candidate] = at
+          row.merge('frame' => candidate, 'status' => candidate == requested ? 'cut' : 'adjusted')
         else
-          {'at' => at, 'requested' => requested, 'status' => 'skipped'}
+          row.merge('status' => 'skipped', 'reason' => candidates.empty? && legion ? 'pace' : 'caption')
         end
       end
-      analysis = ReferenceEffects.new(seconds(total), @fps, duration, state.fetch('timeline').fetch('effects', []))
-      {'frames' => selected.sort, 'rows' => rows, 'fps' => @fps, 'effects' => analysis.plan(data.fetch('events', []))}
+      timeline = state.fetch('timeline')
+      existing = timeline.fetch('effects', [])
+      analysis = ReferenceEffects.new(seconds(total), @fps, duration, existing)
+      effects = analysis.plan(data.fetch('events', []))
+      frames = selected.keys.sort
+      plan = {'frames' => frames, 'rows' => rows, 'fps' => @fps, 'effects' => effects}
+      if legion
+        effects.replace(legion.pace_events(effects, frames))
+        plan['accents'] = legion.accents(frames, selected, existing + effects, total)
+        plan['caption_change'] = legion.caption_change?(timeline)
+      end
+      plan
     end
 
     def keep_caption_edits(state, interval)
       return unless active?(state)
 
-      ranges(state).each do |clip, offset|
+      caption_ranges(state).each do |clips, offset|
+        first = clips.first
+        left, right = [first['in'], clips.last['out']].map { |value| seconds(value) }
         start = seconds(offset)
-        ending = start + seconds(clip['out']-clip['in'])
+        ending = start + right-left
         next unless interval[0] < ending && interval[1] > start
 
-        left, right = [clip['in'], clip['out']].map { |value| seconds(value) }
-        outside = crop_cues(clip['captions'], 0, left, 0) + crop_cues(clip['captions'], right, seconds(clip['frames']), 0)
+        source = first['captions']
+        outside = crop_cues(source, 0, left, 0) + crop_cues(source, right, seconds(first['frames']), 0)
         updated = crop_cues(state.fetch('captions'), start, ending, left-start)
-        clip['captions'] = (outside + updated).sort_by { |cue| cue['start'] }
+        shared = (outside + updated).sort_by { |cue| cue['start'] }
+        clips.each { |clip| clip['captions'] = shared }
       end
     end
 
@@ -278,6 +294,62 @@ module MotionGate
 
     private
 
+    def edit_reference(state, data)
+      plan = reference_plan(state, data)
+      frames, effects, accents = plan.values_at('frames', 'effects', 'accents')
+      if frames.empty? && effects.empty? && !plan['caption_change']
+        raise InvalidEdit, 'В плане нет новых склеек, приёмов или оформления'
+      end
+
+      unless frames.empty?
+        sequence = state['sequence'] ||= seed(state)
+        zoom = data.fetch('zoom', data['preset'] ? LegionPreset::DEFAULTS.fetch('zoom') : 1)
+        apply_reference(sequence.fetch('clips'), sequence.fetch('tracks'), state, plan, zoom, join_captions: data['preset'] == 'legion')
+        state['captions'] = project_captions(state)
+      end
+      apply_reference_effects(state, plan, data) unless effects.empty?
+      apply_legion_accents(state, accents) if accents && !accents.empty?
+      LegionPreset.apply_caps(state.fetch('timeline')) if plan['caption_change']
+      [0, seconds(frame_count(state))]
+    end
+
+    def apply_legion_accents(state, accents)
+      effects = state.fetch('timeline')['effects'] ||= []
+      tracks = state.fetch('sequence').fetch('tracks')
+      clips = ranges(state).to_h { |clip, offset| [offset, clip] }
+      files = {}
+      accents.each do |accent|
+        variant, kind = accent.values_at('transition', 'sound')
+        if variant
+          effects << {'type' => 'transition', 'variant' => variant, 'start' => accent['start'], 'end' => accent['end'],
+                      'color' => LegionPreset::DEFAULTS.dig('caption_look', 'accent'), 'plane' => 'front', 'z_index' => 80}
+        end
+        next unless kind
+
+        clip = clips.fetch(accent.fetch('frame'))
+        file = files[kind] ||= legion_sound_file(kind)
+        label, duration, gain = LegionPreset::SOUNDS.fetch(kind)
+        tracks.fetch('sfx').fetch('items') << {'id' => SecureRandom.hex(8), 'label' => label, 'file' => file,
+          'length' => duration, 'clip' => clip.fetch('id'), 'at' => seconds(clip.fetch('in')), 'in' => 0,
+          'out' => duration, 'gain_db' => gain, 'fade_in' => 0, 'fade_out' => 0}
+      end
+    end
+
+    def legion_sound_file(kind)
+      wave = LegionPreset.wave(kind)
+      name = "#{Digest::SHA256.hexdigest(wave)[0,32]}.wav"
+      FileUtils.mkdir_p(@media_root)
+      path = File.join(@media_root, name)
+      return name if File.file?(path) && !File.symlink?(path) && File.binread(path) == wave
+
+      Dir.mktmpdir('legion-sfx-', @media_root) do |directory|
+        temp = File.join(directory, name)
+        File.binwrite(temp, wave)
+        File.rename(temp, path)
+      end
+      name
+    end
+
     def cut_outside_captions?(cues, at)
       cues.none? { |cue| cue['start'] < at-1e-7 && at+1e-7 < cue['end'] }
     end
@@ -302,11 +374,11 @@ module MotionGate
       raise InvalidEdit, 'Допустимо до трёх скриншотов' unless screens.is_a?(Array) && screens.length <= 3
 
       renderer = ReferenceEffects.new(seconds(frame_count(state)), @fps, data.fetch('reference_duration'),
-                                      state.fetch('timeline').fetch('effects'))
+                                      (state.fetch('timeline')['effects'] ||= []))
       renderer.apply(effects, screens)
     end
 
-    def apply_reference(clips, tracks, state, plan, zoom)
+    def apply_reference(clips, tracks, state, plan, zoom, join_captions:)
       cuts = plan.fetch('frames')
       raise InvalidEdit, 'В плане нет новых склеек' if cuts.empty?
 
@@ -315,6 +387,7 @@ module MotionGate
         clip, offset = ranges(state).find do |item, position|
           position < cut && cut < position+item['out']-item['in']
         end
+        clip['caption_link'] ||= clip.fetch('id') if join_captions
         split_clip(state, clips, tracks, clip, clip['in']+cut-offset)
       end
       return if zoom == 1
@@ -488,10 +561,23 @@ module MotionGate
       end.compact
     end
 
+    def caption_ranges(state)
+      ranges(state).each_with_object([]) do |(clip, offset), groups|
+        previous = groups.last&.first&.last
+        if previous && clip['caption_link'] && clip['caption_link'] == previous['caption_link'] &&
+           previous['out'] == clip['in'] && previous['file'] == clip['file'] && previous['captions'] == clip['captions']
+          groups.last.first << clip
+        else
+          groups << [[clip], offset]
+        end
+      end
+    end
+
     def project_captions(state)
-      ranges(state).flat_map do |clip, offset|
-        left, right = [clip['in'],clip['out']].map { |value| seconds(value) }
-        crop_cues(clip.fetch('captions'), left, right, seconds(offset)-left)
+      caption_ranges(state).flat_map do |clips, offset|
+        first = clips.first
+        left, right = [first['in'], clips.last['out']].map { |value| seconds(value) }
+        crop_cues(first.fetch('captions'), left, right, seconds(offset)-left)
       end
     end
 

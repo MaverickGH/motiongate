@@ -2,11 +2,13 @@
 
 MotionGate combines a **local Ruby editor for vertical footage** with a **procedural animation plugin for Claude Code**. The editor brings clips, CAPS captions, VFX and audio into one workspace, with frame-accurate trimming and MP4 export.
 
-[Русская версия](README.ru.md) · [Release 3.0 and ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v3.0.0) · [Editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
+[Русская версия](README.ru.md) · [Release 3.5 and ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v3.5.0) · [Editor guide](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
 
-[![Before and after reference color and CAPS transfer in MotionGate 3.0](docs/images/color-caps-3.0-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v3.0.0/motiongate-3.0-color-caps-demo.mp4)
+[![MotionGate 3.5 Legion editing preset](docs/images/motiongate-3.5-legion-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v3.5.0/motiongate-3.5-defender-demo.mp4)
 
 ## Edit a vertical video
+
+Version 3.5 adds the Legion editing preset. It reads reference cuts, motion and audio onsets and creates editable cut, transition, sound and CAPS elements. The opening shot holds for at least 2.4 seconds by default.
 
 Version 3.4 adds adjustable creator color filters for a clip or the entire project.
 
@@ -33,7 +35,7 @@ The 2.9 demo uses real footage and a prepared reference with known edits. The VF
 
 ## Run the bundled example
 
-Use Ruby with WEBrick, Python 3.12, FFmpeg and FFprobe. Clone the repository or download the [skills ZIP](https://github.com/MaverickGH/motiongate/releases/download/v3.0.0/motiongate-vfx-suite-3.0.zip). Run these commands from `plugins/motiongate-vfx` in the clone or from the extracted kit root.
+Use Ruby with WEBrick, Python 3.12, FFmpeg and FFprobe. Clone the repository or download the [skills ZIP](https://github.com/MaverickGH/motiongate/releases/download/v3.5.0/motiongate-vfx-suite-3.5.zip). Run these commands from `plugins/motiongate-vfx` in the clone or from the extracted kit root.
 
 ```bash
 gem install webrick
