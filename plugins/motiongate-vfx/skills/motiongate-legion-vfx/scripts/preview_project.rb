@@ -56,6 +56,8 @@ module MotionGate
         showcase_phones(effect)
       elsif kind == 'showcase-address' && effect.values_at('type', 'variant') == ['cta', 'address-hold']
         return showcase_address(effect)
+      elsif kind == 'metric-content' && effect.values_at('type', 'variant') == ['metrics', 'editorial-stat']
+        metric_content(effect)
       elsif kind == 'graphic-item' && %w[signal-flow icon-strip].include?(effect['variant'])
         graphic_item(effect)
       elsif kind == 'diagram-edges' && effect['variant'] == 'signal-flow'
@@ -236,6 +238,22 @@ module MotionGate
       number(bottom - y, minimum, 3840)
       effect['box'] = [x, y, right, bottom]
       effect['title'] = text(@data.fetch('title'), 150)
+    end
+
+    def metric_content(effect)
+      title = text(@data.fetch('title'), 60)
+      source = text(@data.fetch('source_label'), 70)
+      raise InvalidEdit, 'Введите заголовок и источник показателя' if title.empty? || source.empty?
+
+      theme, approximate = @data.values_at('theme','approximate')
+      unless %w[graphite paper].include?(theme) && [true,false].include?(approximate)
+        raise InvalidEdit, 'Проверьте тему и точность показателя'
+      end
+
+      value = number(@data.fetch('value'), -1_000_000_000, 1_000_000_000).round(3)
+      unit = text(@data.fetch('unit'), 24)
+      effect.merge!('title' => title, 'source_label' => source, 'theme' => theme,
+                    'items' => [{'value' => value, 'unit' => unit, 'approximate' => approximate}])
     end
 
     def showcase_phones(effect)

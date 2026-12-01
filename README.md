@@ -8,6 +8,8 @@ MotionGate combines a **local Ruby editor for vertical footage** with a **proced
 
 ## Edit a vertical video
 
+Version 3.2 adds source-attributed metric cards with editable values and transform keys.
+
 Version 3.1 applies reference color and CAPS to individual clips and saves reusable looks. Edit them in preview, then export or import a look as JSON.
 
 Version 3.0 matches reference color and estimates the style of burned-in CAPS. Edit the grade and shared caption style alongside the preview, or drag a visible caption vertically to adjust that cue.

@@ -7,6 +7,7 @@ from PIL import Image,ImageDraw,ImageOps
 from render import Layout,probe
 from effects import Motion,EFFECT_TYPES
 from effect_transform import pose, validate_transform
+from editorial_metric import validate_metric, validate_metric_fit
 from caption_layout import CaptionRenderer, write_srt
 from screen_sequence import validate_sequence
 from font_roles import validate_font_roles
@@ -30,6 +31,8 @@ def validate(effects,duration):
         if e.get('type') not in EFFECT_TYPES:raise ValueError(f"Unknown VFX type {e.get('type')}")
         if not 0<=e['start']<e['end']<=duration+.02:raise ValueError(f'Effect outside source: {e}')
         validate_transform(e)
+        if e['type']=='metrics' and e.get('variant')=='editorial-stat':
+            validate_metric(e)
         if (e['type'], e.get('variant')) in SHOWCASE_RENDERERS:
             validate_showcase(e)
             continue
@@ -202,6 +205,8 @@ def main():
     font=str(HERE/'assets/ubuntu-700.ttf')
     motion=Motion(w,h,font,[]);motion.configure(cfg,a.assets or asset_root)
     for effect in effects:
+        if (effect['type'], effect.get('variant')) == ('metrics', 'editorial-stat'):
+            validate_metric_fit(motion, effect)
         if (effect['type'], effect.get('variant')) == ('cta', 'address-hold'):
             address_width(motion, effect)
         if effect.get('variant')=='phone-showcase':

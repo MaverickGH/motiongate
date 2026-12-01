@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFilter,ImageFont,ImageOps
 from screen_sequence import render_sequence
+from editorial_metric import render_metric
 from editorial_panel import render_editorial_panel
 from kinetic_tech import keyword, wall
 from presenter_stage import render_presenter_stage
@@ -138,6 +139,9 @@ class Motion(Primitives):
     if i==min(len(lines)-1,max(0,sum(t>=tt for tt in times)-1)) and int(t*2)%2==0:
      xx=(x+32)*self.s+code_font.getlength(shown);d.rectangle((xx+4*self.s,yy,xx+17*self.s,yy+37*self.s),fill=CORAL)
    self.text(l,(x+32,y2-42),e.get('source_label','ПРИМЕР КОМАНДЫ'),22,'#a6afbd',maxw=x2-x-64);b,f=self.route(b,f,l,plane)
+  elif typ=='metrics' and e.get('variant')=='editorial-stat':
+   b,f=self.route(b,f,render_metric(self,e,t),plane)
+   fade=1
   elif typ in ('metrics','comparison'):
    items=e.get('items',[])
    if not 1<=len(items)<=3:raise ValueError('Metrics need 1–3 explicit data items')

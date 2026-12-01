@@ -62,6 +62,7 @@ function setBusy(value) {
   }
   syncKeyActions();
   $('redo').disabled = value || !project?.redo_available;
+  $('metricFields').disabled = value || beforeMode;
   $('lookTools').disabled = value || beforeMode;
   $('gradeFields').disabled = value || beforeMode;
   $('capsLookFields').disabled = value || beforeMode;
@@ -1650,7 +1651,7 @@ const keyNames = ['x','y','scale','angle','opacity'];
 const keyInputs = ['keyX','keyY','keyScale','keyAngle','keyOpacity'];
 
 function canAnimate(effect) {
-  return Boolean(effect && (['panel','diagram','cta'].includes(effect.type) || ['phone-showcase','source-zoom'].includes(effect.variant)));
+  return Boolean(effect && (['panel','diagram','cta'].includes(effect.type) || ['phone-showcase','source-zoom','editorial-stat'].includes(effect.variant)));
 }
 
 function effectAnchor(effect) {
@@ -1955,6 +1956,18 @@ function effectLabel(effect) {
 function effectFields() {
   const effect = project.timeline.effects[selectedEffect];
   $('effectForm').hidden = !effect;
+  const metric = effect?.variant === 'editorial-stat';
+  $('metricForm').hidden = !metric;
+  if (metric) {
+    const fields = $('metricForm').elements;
+    const item = effect.items[0];
+    fields.namedItem('title').value = effect.title;
+    fields.namedItem('source_label').value = effect.source_label;
+    fields.namedItem('value').value = item.value;
+    fields.namedItem('unit').value = item.unit ?? '';
+    fields.namedItem('theme').value = effect.theme ?? 'graphite';
+    fields.namedItem('approximate').checked = item.approximate ?? false;
+  }
   drawKeyTrack(effect);
   syncKeys();
   if (!effect) return;
@@ -2074,6 +2087,18 @@ function effectEdit(event) {
 }
 
 $('effectForm').addEventListener('submit', effectEdit);
+$('metricForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const effect = project.timeline.effects[selectedEffect];
+  if (beforeMode || effect?.variant !== 'editorial-stat') return;
+  const fields = event.currentTarget.elements;
+  const at = time >= effect.start && time < effect.end ? time : effect.start;
+  run(() => commit({kind:'metric-content',index:selectedEffect,
+    title:fields.namedItem('title').value, value:fields.namedItem('value').valueAsNumber,
+    unit:fields.namedItem('unit').value, source_label:fields.namedItem('source_label').value,
+    theme:fields.namedItem('theme').value, approximate:fields.namedItem('approximate').checked}, at));
+});
+
 $('addEffect').addEventListener('click', () => {
   const preset = $('effectPreset').value;
   const length = Math.min(project.duration, preset === 'address' ? 3 : 2.5);
@@ -2724,6 +2749,10 @@ portrait.addEventListener('pointerdown', (event) => {
     if (canAnimate(project.timeline.effects[effectIndex])) {
       selectedEffect = effectIndex;
       effectFields();
+    }
+    if (hit.id.startsWith('metric:')) {
+      workspaceTab('effect');
+      return;
     }
     if (hit.id.startsWith('phone:')) return;
     workspaceTab('effect');

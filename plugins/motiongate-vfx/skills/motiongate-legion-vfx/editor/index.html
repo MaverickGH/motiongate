@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 3.1 · Редактор превью</title>
+  <title>MotionGate 3.2 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.1</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.2</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -49,6 +49,7 @@
           <button type="button" data-vfx-preset="phones"><span class="preset-glyph" aria-hidden="true"></span>Телефоны</button>
           <button type="button" data-vfx-preset="diagram"><span class="preset-glyph" aria-hidden="true"></span>Схема</button>
           <button type="button" data-vfx-preset="panel"><span class="preset-glyph" aria-hidden="true"></span>Плашка</button>
+          <button type="button" data-vfx-preset="metric"><span class="preset-glyph" aria-hidden="true"></span>Показатель</button>
           <button type="button" data-vfx-preset="icons"><span class="preset-glyph" aria-hidden="true"></span>Иконки</button>
         </div>
         <div id="phoneAssets" hidden>
@@ -269,6 +270,7 @@
               <option value="panel">Плашка</option>
               <option value="diagram">Схема</option>
               <option value="icons">Иконки</option>
+              <option value="metric">Показатель</option>
               <option value="address">Крупный адрес</option>
             </select>
           </label>
@@ -292,6 +294,20 @@
             <button id="duplicateEffect" type="button">Дублировать</button>
             <button id="deleteEffect" type="button">Удалить эффект</button>
           </div>
+        </form>
+        <form id="metricForm" hidden>
+          <fieldset id="metricFields" class="showcaseGroup">
+            <legend>Карточка показателя</legend>
+            <label>Заголовок <input name="title" maxlength="60" required></label>
+            <div class="fields">
+              <label>Число <input name="value" type="number" step="0.001" min="-1000000000" max="1000000000" required></label>
+              <label>Единица <input name="unit" maxlength="24"></label>
+            </div>
+            <label>Источник <input name="source_label" maxlength="70" required></label>
+            <label>Оформление <select name="theme"><option value="graphite">Графит</option><option value="paper">Светлая бумага</option></select></label>
+            <label class="head-toggle"><input name="approximate" type="checkbox"> Приблизительно (≈)</label>
+            <button class="apply">Применить показатель</button>
+          </fieldset>
         </form>
         <section id="keyEditor" class="key-editor" hidden>
           <div class="timeline-head">

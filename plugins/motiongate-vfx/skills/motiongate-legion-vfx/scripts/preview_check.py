@@ -59,6 +59,12 @@ def frame_items(active, time, style, source_crop=None):
                                'bounds': list(box), 'visible': visible,
                                'guide': visible and effect.get('safe_zone', True), 'hit': visible and selectable,
                                'order': stack(index,effect)+(slot+1)/(len(group)+1)})
+        if effect['type'] == 'metrics' and variant == 'editorial-stat':
+            placed.append({'id': f'metric:{index}', 'label': effect['title'],
+                           'bounds': list(effect['box']),
+                           'guide': effect.get('safe_zone', True),
+                           'hit': not front_stage or (effect.get('plane','front') == 'front' and order[index] > order[front_stage[0]]),
+                           'order': stack(index,effect)})
         if effect['type'] == 'panel':
             placed.append({'id': f'panel:{index}', 'label': effect.get('title') or 'Плашка',
                            'bounds': list(editorial_box(effect, style)), 'guide': effect.get('safe_zone', True),

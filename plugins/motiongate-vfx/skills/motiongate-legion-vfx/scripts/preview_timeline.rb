@@ -13,6 +13,9 @@ module MotionGate
       'icons' => {'type' => 'panel', 'variant' => 'icon-strip', 'title' => 'Иконки',
                   'items' => [{'icon' => 'folder', 'label' => 'Ресурсы'},
                               {'icon' => 'code', 'label' => 'Код'}]},
+      'metric' => {'type' => 'metrics', 'variant' => 'editorial-stat', 'title' => 'Пример показателя',
+                   'items' => [{'value' => 100, 'unit' => '', 'approximate' => false}],
+                   'box' => [92, 294, 906, 676], 'source_label' => 'Демонстрационные данные', 'theme' => 'graphite'},
       'address' => {'type' => 'cta', 'variant' => 'address-hold', 'url' => 'example.com'}
     }.freeze
     EASINGS = %w[linear ease-in ease-out ease-in-out].freeze
@@ -104,7 +107,7 @@ module MotionGate
     end
 
     def edit_keys(effect)
-      unless %w[panel diagram cta].include?(effect['type']) || %w[phone-showcase source-zoom].include?(effect['variant'])
+      unless %w[panel diagram cta].include?(effect['type']) || %w[phone-showcase source-zoom editorial-stat].include?(effect['variant'])
         raise InvalidEdit, 'У эффекта нет редактируемых ключей'
       end
 

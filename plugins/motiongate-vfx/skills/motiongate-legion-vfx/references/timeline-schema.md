@@ -30,6 +30,10 @@ Times are absolute source seconds. Coordinates are design pixels at 1080×1920; 
 Presets in ../presets/: legion-editorial.json, legion-punch.json, legion-glass.json. Their main difference is actual caption treatment; they do not implement different film lighting. CLI overrides `--caption-style` and `--caption-size`. Sample all families with `examples/effects-gallery.json` relative to this skill directory. Demo captions have synthetic timing; they do not demonstrate speech alignment.
 
 
+### Animated metric card
+
+Use `type: "metrics"` with `variant: "editorial-stat"`, exactly one item with a signed numeric `value`, an optional `unit` and an optional boolean `approximate`. Supply `title`, `source_label` and a `box` in design pixels, for example `[92,294,906,676]`. Choose `graphite` or `paper` for `theme`. The entrance reveals the card with the entered value. Position, scale, rotation and opacity support effect transform keys.
+
 ### Browser screenshot sequence
 
 Set `shots` on a `browser` effect to reuse the same framed composition across consecutive captures. The first `at` equals the effect start. Later `at` times are strictly increasing absolute source seconds. Each shot has `image` and optional `label`, `crop` in source pixels, `fit` (contain by default), `transition` (slide by default, cut or reveal) and `transition_seconds` (0–1, default .32). A slide or reveal must end before the next shot. Reveal uncovers a stationary capture from left to right. There are no implicit repeats. Set `full_stage:true` for an opaque dark insert on the front plane. Default frame is `[60,224,1020,1360]`. A smaller custom box must be at least 320×360 and inside the vertical canvas.

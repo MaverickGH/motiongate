@@ -320,6 +320,10 @@ button.precision-edge { width: min(9px, 35%); height: 100%; min-height: 0; paddi
 [data-vfx-preset=diagram] .preset-glyph::before, [data-vfx-preset=diagram] .preset-glyph::after { content: ''; position: absolute; top: 5px; border: 1px solid currentColor; width: 6px; height: 6px; border-radius: 2px; }
 [data-vfx-preset=diagram] .preset-glyph::after { right: 0; }
 [data-vfx-preset=panel] .preset-glyph { background: linear-gradient(currentColor,currentColor) 3px 4px / 12px 1px no-repeat; }
+[data-vfx-preset=metric] .preset-glyph { background:
+  linear-gradient(currentColor,currentColor) 4px 10px / 3px 4px no-repeat,
+  linear-gradient(currentColor,currentColor) 10px 7px / 3px 7px no-repeat,
+  linear-gradient(currentColor,currentColor) 16px 3px / 3px 11px no-repeat; }
 [data-vfx-preset=icons] .preset-glyph { width: 8px; height: 8px; margin: 5px 0 12px 7px; box-shadow: -6px 0 0 -2px currentColor,6px 0 0 -2px currentColor; transform: rotate(45deg); }
 @media (max-width: 690px) { .workspace-name { display: none; } }
 @media (max-width: 400px) { .mast { padding-inline: 8px; } }
