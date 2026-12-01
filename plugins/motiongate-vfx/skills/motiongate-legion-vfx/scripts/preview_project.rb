@@ -33,6 +33,13 @@ module MotionGate
     def apply
       timeline = @state.fetch('timeline')
       kind = @data.fetch('kind')
+      if kind == 'project-grade-all'
+        timeline.merge!(PreviewLook.look('color_grade' => @data.fetch('color_grade')))
+        looks = @state.fetch('clip_looks', {})
+        looks.each_value { |look| look.delete('color_grade') }
+        looks.delete_if { |_, look| look.empty? }
+        return [0, @duration]
+      end
       if kind == 'project-look'
         timeline.merge!(PreviewLook.look(@data.fetch('look')))
         return [0, @duration]

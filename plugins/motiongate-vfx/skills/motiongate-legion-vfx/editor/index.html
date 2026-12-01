@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 3.3 · Редактор превью</title>
+  <title>MotionGate 3.4 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.3</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.4</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -201,6 +201,23 @@
 <div id="scope-look" class="workspace-pane" role="tabpanel" aria-labelledby="tab-look" hidden>
   <section>
     <h2>Цвет видео</h2>
+    <form id="creatorFilterForm" class="look-fields">
+      <fieldset id="creatorFilterTools" class="showcaseGroup">
+        <legend>Фильтры</legend>
+        <label>Стиль
+          <select id="creatorFilter">
+            <option value="legion-bright">Легион · Яркий эфир</option>
+            <option value="soft-light">Мягкий свет</option>
+            <option value="cool-contrast">Холодный контраст</option>
+          </select>
+        </label>
+        <label>Сила · <output id="creatorFilterAmountLabel" for="creatorFilterAmount">100%</output>
+          <input id="creatorFilterAmount" type="range" min="0" max="100" step="1" value="100">
+        </label>
+        <label class="head-toggle" id="creatorFilterAllLabel"><input id="creatorFilterAll" type="checkbox"> Применить и к клипам со своим цветом</label>
+        <button class="apply" id="applyCreatorFilter">Применить фильтр</button>
+      </fieldset>
+    </form>
     <form id="gradeForm" class="look-fields">
       <fieldset id="gradeFields" class="showcaseGroup">
         <div class="fields">

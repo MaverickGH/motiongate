@@ -67,6 +67,7 @@ function setBusy(value) {
   $('focusFile').disabled = value || beforeMode;
   $('metricFields').disabled = value || beforeMode;
   $('lookTools').disabled = value || beforeMode;
+  $('creatorFilterTools').disabled = value || beforeMode;
   $('gradeFields').disabled = value || beforeMode;
   $('capsLookFields').disabled = value || beforeMode;
   $('clipTools').disabled = value || beforeMode;
@@ -2612,6 +2613,26 @@ async function commit(edit, at = time, endpoint = '/api/edit', input = {}) {
 }
 
 const neutralGrade = {exposure:0,contrast:1,saturation:1,warmth:0,tint:0};
+const creatorGrades = {
+  'legion-bright':{exposure:4,contrast:1.115,saturation:1.23,warmth:3,tint:1},
+  'soft-light':{exposure:10,contrast:.94,saturation:1.05,warmth:2,tint:0},
+  'cool-contrast':{exposure:1,contrast:1.18,saturation:1.11,warmth:-8,tint:1}
+};
+
+$('creatorFilterAmount').addEventListener('input', event => {
+  $('creatorFilterAmountLabel').value = `${event.target.value}%`;
+});
+$('creatorFilterForm').addEventListener('submit', event => {
+  event.preventDefault();
+  if (beforeMode) return;
+  const preset = creatorGrades[$('creatorFilter').value];
+  const amount = $('creatorFilterAmount').valueAsNumber/100;
+  const color_grade = Object.fromEntries(Object.entries(neutralGrade).map(([field, neutral]) =>
+    [field, Math.round((neutral+(preset[field]-neutral)*amount)*1000)/1000]));
+  run(() => !$('creatorFilterAllLabel').hidden && $('creatorFilterAll').checked ?
+    commit({kind:'project-grade-all',color_grade}) : commitLook({color_grade}));
+});
+
 const defaultCaps = {style:'editorial',font_role:'ubuntu-bold',size:96,bottom:1690,
   text:'#fff9ed',accent:'#ff6559',plate_color:'#0c0e13',plate_alpha:225};
 
@@ -2649,6 +2670,7 @@ function syncLookForms() {
   }
   const clip = targetClip();
   const own = clip?.look;
+  $('creatorFilterAllLabel').hidden = Boolean(clip) || !montageClips.some(item => item.look?.color_grade);
   $('lookSource').textContent = clip ?
     `Цвет: ${own?.color_grade ? 'клип' : 'проект'} · CAPS: ${own?.caption_look ? 'клип' : 'проект'}` :
     'Настройки проекта используются клипами без своих правок.';
