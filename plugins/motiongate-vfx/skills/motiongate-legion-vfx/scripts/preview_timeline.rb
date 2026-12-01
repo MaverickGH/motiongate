@@ -2,7 +2,7 @@
 
 module MotionGate
   class TimelineEdit
-    KINDS = %w[effect-add effect-delete effect-duplicate effect-timing keyframe-save keyframe-delete keyframe-move keyframe-copy].freeze
+    KINDS = %w[effect-add effect-delete effect-duplicate effect-timing focus-update keyframe-save keyframe-delete keyframe-move keyframe-copy].freeze
     PRESETS = {
       'phones' => {'type' => 'browser', 'variant' => 'phone-showcase', 'title' => 'Обзор экранов', 'full_stage' => false},
       'panel' => {'type' => 'panel', 'variant' => 'editorial', 'title' => 'Заголовок', 'lines' => []},
@@ -13,6 +13,8 @@ module MotionGate
       'icons' => {'type' => 'panel', 'variant' => 'icon-strip', 'title' => 'Иконки',
                   'items' => [{'icon' => 'folder', 'label' => 'Ресурсы'},
                               {'icon' => 'code', 'label' => 'Код'}]},
+      'focus' => {'type' => 'browser', 'title' => 'Приближение', 'full_stage' => true,
+                  'box' => [64, 250, 986, 1330], 'source_label' => 'Загруженное изображение'},
       'metric' => {'type' => 'metrics', 'variant' => 'editorial-stat', 'title' => 'Пример показателя',
                    'items' => [{'value' => 100, 'unit' => '', 'approximate' => false}],
                    'box' => [92, 294, 906, 676], 'source_label' => 'Демонстрационные данные', 'theme' => 'graphite'},
@@ -39,6 +41,16 @@ module MotionGate
         start, ending = bounds
         effect = clone(preset).merge('start' => start, 'end' => ending)
         effect['screens'] = phone_screens if effect['variant'] == 'phone-showcase'
+        if @request['preset'] == 'focus'
+          asset = phone_screens.first
+          raise InvalidEdit, 'Добавьте одно изображение' unless @request.fetch('screens').length == 1
+          raise InvalidEdit, 'Для приближения нужны хотя бы 1,2 с' if ending-start < 1.2
+
+          shot = {'image' => asset['image'], 'fit' => 'cover'}
+          effect['shots'] = [shot.merge('at' => start, 'label' => 'Общий план'),
+                             shot.merge('at' => (start+0.5).round(6), 'label' => 'Деталь', 'transition' => 'focus',
+                                        'transition_seconds' => 0.45, 'focus_ease' => 'ease-in-out')]
+        end
         if (position = @request['position'])
           unless position.is_a?(Array) && position.length == 2
             raise InvalidEdit, 'Выберите позицию в кадре'
@@ -80,6 +92,10 @@ module MotionGate
         # Shortening an effect also removes keys outside its new interval.
         @effects[index]['transform_keys']&.reject! { |key| key['at'] >= ending }
         [[start, effect.fetch('start')].min, [ending, effect.fetch('end')].max]
+      when 'focus-update'
+        effect = selected
+        update_focus(effect)
+        effect.values_at('start','end')
       when 'keyframe-save', 'keyframe-delete', 'keyframe-move', 'keyframe-copy'
         effect = selected
         edit_keys(effect)
@@ -88,6 +104,37 @@ module MotionGate
     end
 
     private
+
+    def update_focus(effect)
+      shots, slot = effect['shots'], @request.fetch('shot')
+      unless effect['type'] == 'browser' && !effect['variant'] && shots.is_a?(Array) &&
+             slot.is_a?(Integer) && slot.between?(1,shots.length-1) && shots[slot]['transition'] == 'focus'
+        raise InvalidEdit, 'Выберите переход приближения'
+      end
+
+      previous, shot = shots.values_at(slot-1,slot)
+      at = @request.fetch('at')
+      seconds = @request.fetch('seconds')
+      ease = @request.fetch('ease')
+      boundary = shots[slot+1]&.fetch('at') || effect.fetch('end')
+      unless [at,seconds].all? { |value| value.is_a?(Numeric) && value.finite? } &&
+             seconds.between?(0.1,3) && at>previous.fetch('at') && at+seconds < boundary && EASINGS.include?(ease)
+        raise InvalidEdit, 'Оставьте время для общего плана, движения и остановки до следующего кадра'
+      end
+
+      crops = %w[wide detail].map do |field|
+        region = @request[field]
+        next if region.nil?
+        unless region.is_a?(Array) && region.length == 4 &&
+               region.all? { |value| value.is_a?(Integer) && value.between?(0,16_384) } &&
+               region[2]-region[0]>=16 && region[3]-region[1]>=16
+          raise InvalidEdit, 'Выделите прямоугольную область шириной и высотой от 16 пикселей'
+        end
+        region
+      end
+      [previous,shot].zip(crops).each { |view,crop| crop ? view['crop'] = crop : view.delete('crop') }
+      shot.merge!('at'=>at, 'transition_seconds'=>seconds, 'focus_ease'=>ease)
+    end
 
     def phone_screens
       rows = @request.fetch('screens')
@@ -218,7 +265,11 @@ module MotionGate
 
     def shifted(effect, start, ending)
       original_start = effect.fetch('start')
-      shift_clocks(clone(effect), start - original_start).merge('start' => start, 'end' => ending)
+      shifted = shift_clocks(clone(effect), start - original_start).merge('start' => start, 'end' => ending)
+      if effect['type']=='browser' && !effect['variant'] && effect['shots']&.first
+        shifted['shots'].first['at'] = start
+      end
+      shifted
     end
 
     def shift_clocks(value, delta)

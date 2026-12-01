@@ -9,7 +9,7 @@ from effects import Motion,EFFECT_TYPES
 from effect_transform import pose, validate_transform
 from editorial_metric import validate_metric, validate_metric_fit
 from caption_layout import CaptionRenderer, write_srt
-from screen_sequence import validate_sequence
+from screen_sequence import validate_sequence, validate_sequence_assets
 from font_roles import validate_font_roles
 from presenter_stage import validate_stage
 from orbit_emblems import validate_emblems
@@ -205,6 +205,8 @@ def main():
     font=str(HERE/'assets/ubuntu-700.ttf')
     motion=Motion(w,h,font,[]);motion.configure(cfg,a.assets or asset_root)
     for effect in effects:
+        if effect['type']=='browser' and effect.get('shots') and any(s.get('transition')=='focus' for s in effect['shots']):
+            validate_sequence_assets(motion,effect)
         if (effect['type'], effect.get('variant')) == ('metrics', 'editorial-stat'):
             validate_metric_fit(motion, effect)
         if (effect['type'], effect.get('variant')) == ('cta', 'address-hold'):

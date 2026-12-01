@@ -65,6 +65,12 @@ def frame_items(active, time, style, source_crop=None):
                            'guide': effect.get('safe_zone', True),
                            'hit': not front_stage or (effect.get('plane','front') == 'front' and order[index] > order[front_stage[0]]),
                            'order': stack(index,effect)})
+        if effect['type'] == 'browser' and not variant and any(shot.get('transition') == 'focus' for shot in effect.get('shots', [])):
+            placed.append({'id': f'focus:{index}', 'label': effect.get('title','Приближение'),
+                           'bounds': list(effect.get('box',[60,224,1020,1360])),
+                           'guide': effect.get('safe_zone', True),
+                           'hit': not front_stage or (effect.get('plane','front') == 'front' and order[index] > order[front_stage[0]]),
+                           'order': stack(index,effect)})
         if effect['type'] == 'panel':
             placed.append({'id': f'panel:{index}', 'label': effect.get('title') or 'Плашка',
                            'bounds': list(editorial_box(effect, style)), 'guide': effect.get('safe_zone', True),

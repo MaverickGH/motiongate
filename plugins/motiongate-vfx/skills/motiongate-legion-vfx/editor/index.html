@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 3.2 · Редактор превью</title>
+  <title>MotionGate 3.3 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.2</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.3</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -49,8 +49,13 @@
           <button type="button" data-vfx-preset="phones"><span class="preset-glyph" aria-hidden="true"></span>Телефоны</button>
           <button type="button" data-vfx-preset="diagram"><span class="preset-glyph" aria-hidden="true"></span>Схема</button>
           <button type="button" data-vfx-preset="panel"><span class="preset-glyph" aria-hidden="true"></span>Плашка</button>
+          <button type="button" data-vfx-preset="focus"><span class="preset-glyph" aria-hidden="true"></span>Приближение</button>
           <button type="button" data-vfx-preset="metric"><span class="preset-glyph" aria-hidden="true"></span>Показатель</button>
           <button type="button" data-vfx-preset="icons"><span class="preset-glyph" aria-hidden="true"></span>Иконки</button>
+        </div>
+        <div id="focusAssets" hidden>
+          <label>Скриншот или графика <input type="file" id="focusFile" accept="image/png,image/jpeg,image/webp"></label>
+          <button id="addFocus" type="button">Добавить к курсору</button>
         </div>
         <div id="phoneAssets" hidden>
           <label>Скриншоты экранов (1–3)
@@ -124,6 +129,11 @@
       </div>
       <div class="stage">
         <div class="portrait" id="portrait">
+          <div id="focusStage" hidden aria-label="Выделение области на исходном изображении">
+            <img id="focusImage" alt="Исходник для приближения" draggable="false">
+            <div id="focusRectangle" hidden></div>
+            <div id="focusEffective" hidden></div>
+          </div>
           <video id="preview" playsinline preload="auto" aria-label="Собранное превью"></video>
           <video id="source" playsinline muted preload="none" aria-label="Исходный кадр для кропа" hidden></video>
           <div id="safe" class="safe" aria-hidden="true"></div>
@@ -294,6 +304,29 @@
             <button id="duplicateEffect" type="button">Дублировать</button>
             <button id="deleteEffect" type="button">Удалить эффект</button>
           </div>
+        </form>
+        <form id="focusForm" hidden>
+          <fieldset id="focusFields" class="showcaseGroup">
+            <legend>Приближение детали</legend>
+            <label>Переход <select id="focusPair"></select></label>
+            <div class="timeline-actions">
+              <button id="focusWide" type="button">Общий план</button>
+              <button id="focusDetail" type="button">Деталь</button>
+              <button id="focusClose" type="button" hidden>К видео</button>
+            </div>
+            <p id="focusHint" class="quiet" aria-live="polite">Потяните рамку на изображении, чтобы выбрать область.</p>
+            <div class="fields">
+              <label>Начало движения, с <input id="focusAt" type="number" step="any" min="0" required></label>
+              <label>Длительность, с <input id="focusSeconds" type="number" step="any" min=".1" max="3" required></label>
+              <label>Плавность <select id="focusEase">
+                <option value="linear">Равномерно</option>
+                <option value="ease-in">Разгон</option>
+                <option value="ease-out">Торможение</option>
+                <option value="ease-in-out">Разгон и торможение</option>
+              </select></label>
+            </div>
+            <button class="apply" id="saveFocus">Применить фокус</button>
+          </fieldset>
         </form>
         <form id="metricForm" hidden>
           <fieldset id="metricFields" class="showcaseGroup">

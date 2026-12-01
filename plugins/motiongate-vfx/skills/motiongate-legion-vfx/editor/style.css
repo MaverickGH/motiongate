@@ -375,3 +375,16 @@ button.vfx-key:disabled { cursor: default; }
 .look-preset-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 6px; }
 .look-preset-actions button { width: auto; }
 .precision-clip[data-look=true] .clip-face { box-shadow: inset 0 -2px #77bdb5; }
+
+
+#focusStage { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: #070d15; cursor: crosshair; touch-action: none; }
+#focusStage[hidden], #focusRectangle[hidden] { display: none; }
+#focusImage { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+#focusRectangle { position: absolute; border: 2px solid #9af9df; box-shadow: 0 0 0 1px #101f21, 0 0 0 1500px #080f185c; pointer-events: none; }
+#focusFields { min-width: 0; }
+#focusFields label { color: #edf5f5; }
+.focus-marker { position: absolute; inset-block: 3px; z-index: 2; transform: translateX(-50%); touch-action: none; min-width: 15px; padding: 0 4px; background: #a0efde; color: #0c202a; border: 1px solid #cafff1; font-weight: 800; border-radius: 3px; }
+.focus-marker[data-edge=end] { background: #213e4a; color: #cafff1; }
+[data-vfx-preset=focus] .preset-glyph { width: 21px; height: 17px; outline: 1px dashed currentColor; outline-offset: -5px; }
+#focusEffective { position: absolute; border: 1px dashed #fff8df; pointer-events: none; }
+#focusEffective[hidden] { display: none; }

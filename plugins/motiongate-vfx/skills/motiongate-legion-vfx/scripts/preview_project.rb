@@ -537,6 +537,25 @@ module MotionGate
       @sequence.upload(extension, &read)
     end
 
+    FOCUS_FORMATS = {'.png'=>'image/png', '.webp'=>'image/webp', '.jpg'=>'image/jpeg', '.jpeg'=>'image/jpeg'}.freeze
+
+    def focus_source(index, slot)
+      timeline = @lock.synchronize { @state.fetch('timeline') }
+      effect = timeline.fetch('effects')[index]
+      return unless effect && effect['type'] == 'browser' && !effect['variant']
+
+      shots = effect['shots'] || []
+      shot = shots[slot]
+      return unless shot && (shot['transition'] == 'focus' || shots[slot+1]&.fetch('transition', nil) == 'focus')
+
+      root = File.realpath(timeline.fetch('asset_root'))
+      path = File.realpath(File.expand_path(shot.fetch('image'), root))
+      mime = FOCUS_FORMATS[File.extname(path).downcase]
+      [path,mime] if mime && path.start_with?(root+File::SEPARATOR) && File.file?(path)
+    rescue Errno::ENOENT, Errno::EACCES
+      nil
+    end
+
     def source_for_ui
       state = @lock.synchronize { @state }
       @sequence.conform(state, @width).first

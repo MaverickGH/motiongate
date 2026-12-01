@@ -4,6 +4,7 @@ from math import isfinite
 
 from PIL import Image, ImageOps
 
+from effect_transform import EASINGS, segment_progress
 from motion_primitives import CORAL, CREAM, MINT, smooth
 
 
@@ -39,8 +40,11 @@ def validate_sequence(effect):
         ):
             raise ValueError('Focus needs two consecutive cover shots of the same source image')
         transition_seconds = shot.get('transition_seconds', .32)
-        if not isinstance(transition_seconds, (int, float)) or not 0 <= transition_seconds <= 1:
-            raise ValueError('Browser shot transition must be 0–1 seconds')
+        limit = 3 if transition == 'focus' else 1
+        if not isinstance(transition_seconds, (int, float)) or not 0 <= transition_seconds <= limit:
+            raise ValueError(f'Browser shot transition must be 0–{limit} seconds')
+        if transition == 'focus' and shot.get('focus_ease', 'ease-in-out') not in EASINGS:
+            raise ValueError('Invalid focus easing curve')
         if index and transition in ('slide', 'reveal', 'focus'):
             next_time = shots[index+1].get('at') if index + 1 < len(shots) else effect['end']
             if isinstance(next_time, (int, float)) and time + transition_seconds >= next_time:
@@ -51,6 +55,14 @@ def validate_sequence(effect):
                 raise ValueError('Browser shot crop must be [left, top, right, bottom] source pixels')
         previous_time = time
         previous_shot = shot
+
+
+def validate_sequence_assets(renderer, effect):
+    for shot in effect['shots']:
+        image = renderer.image(shot['image'])
+        crop = shot.get('crop')
+        if crop and (crop[2] > image.width or crop[3] > image.height):
+            raise ValueError(f'Browser crop exceeds source dimensions: {shot["image"]}')
 
 
 def _tile(primitives, shot, size):
@@ -113,7 +125,11 @@ def render_sequence(primitives, effect, time):
     q = 1
     transition = shot.get('transition', 'slide')
     if index and duration and transition in ('slide', 'reveal', 'focus'):
-        q = smooth((time - shot['at']) / duration)
+        progress = min(1,(time - shot['at']) / duration)
+        if transition == 'focus' and 'focus_ease' in shot:
+            q = segment_progress({'ease':shot['focus_ease']},progress)
+        else:
+            q = smooth(progress)
     if q < 1 and transition == 'focus':
         window.alpha_composite(_focus(primitives,shots[index-1],shot,size,q))
     elif q < 1:
@@ -143,6 +159,17 @@ def render_sequence(primitives, effect, time):
     primitives.role_text(layer, (right-25-counter_width, y+61), counter, 24, muted, 'mono')
     layer.alpha_composite(window, view[:2])
     displayed = shots[displayed_index]
-    primitives.role_text(layer, (x+26, bottom-102), displayed.get('label', ''), 39, text, 'body', right-x-52)
-    primitives.role_text(layer, (x+26, bottom-45), effect.get('source_label', ''), 23, muted, 'mono', right-x-52)
+    has_focus = any(shot.get('transition') == 'focus' for shot in shots)
+    if has_focus:
+        primitives.rr(layer, (x+16,bottom-115,right-16,bottom-14), '#0a151f', 12, '#587180', 1)
+        primitives.role_text(layer, (x+36,bottom-101), displayed.get('label', ''), 43, '#fff8ee', 'display', right-x-72)
+        primitives.role_text(layer, (x+36,bottom-44), effect.get('source_label', ''), 25, '#a9ecde', 'mono', right-x-72)
+        for cx,cy,dx,dy in [(x+18,y+133,1,1),(right-18,y+133,-1,1),
+                            (x+18,bottom-125,1,-1),(right-18,bottom-125,-1,-1)]:
+            primitives.line(layer, [(cx,cy+dy*24),(cx,cy),(cx+dx*24,cy)], '#7ff1d5', 4)
+        if transition == 'focus' and q < 1:
+            primitives.line(layer, [(x+22,bottom-123),(x+22+(right-x-44)*q,bottom-123)], '#7ff1d5', 4)
+    else:
+        primitives.role_text(layer, (x+26, bottom-102), displayed.get('label', ''), 39, text, 'body', right-x-52)
+        primitives.role_text(layer, (x+26, bottom-45), effect.get('source_label', ''), 23, muted, 'mono', right-x-52)
     return layer

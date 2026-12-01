@@ -62,6 +62,9 @@ function setBusy(value) {
   }
   syncKeyActions();
   $('redo').disabled = value || !project?.redo_available;
+  $('focusFields').disabled = value || beforeMode;
+  for (const marker of $('timelineKeys').querySelectorAll('.focus-marker')) marker.disabled = value || beforeMode;
+  $('focusFile').disabled = value || beforeMode;
   $('metricFields').disabled = value || beforeMode;
   $('lookTools').disabled = value || beforeMode;
   $('gradeFields').disabled = value || beforeMode;
@@ -724,6 +727,7 @@ function workspaceTab(name, focus = false) {
     $(peer.getAttribute('aria-controls')).hidden = !active;
   }
   if (focus) tab.focus();
+  if (tab.parentElement.closest('.workspace-inspector') && name !== 'effect') closeFocusStage();
   if (tab.parentElement.closest('.workspace-inspector')) $('lookTools').hidden = !['look','caps'].includes(name);
   drawCapsHandle();
   drawReferenceMarks();
@@ -1793,6 +1797,12 @@ function keyMarker(effect, index, key) {
 
 function drawKeyTrack(effect) {
   const row = $('timelineKeys');
+  const focus = focusSlots(effect);
+  if (focus.length) {
+    row.replaceChildren(...focus.flatMap(slot => ['start','end'].map(edge => focusMarker(effect,slot,edge))));
+    selectedKey = null;
+    return;
+  }
   if (!canAnimate(effect)) {
     row.replaceChildren();
     selectedKey = null;
@@ -1909,7 +1919,8 @@ for (const button of document.querySelectorAll('[data-vfx-preset]')) {
   button.addEventListener('click', () => {
     const preset = button.dataset.vfxPreset;
     $('phoneAssets').hidden = preset !== 'phones';
-    if (preset === 'phones') cancelPlacement();
+    $('focusAssets').hidden = preset !== 'focus';
+    if (preset === 'phones' || preset === 'focus') cancelPlacement();
     else arm(preset);
   });
 }
@@ -1919,6 +1930,12 @@ $('armPhones').addEventListener('click', () => {
   arm('phones', files);
 });
 
+$('addFocus').addEventListener('click', () => {
+  const file = $('focusFile').files[0];
+  if (!file) return message('Загрузите скриншот или графику.',true);
+  run(() => insertVfx({preset:'focus',files:[file]},undefined));
+});
+
 async function uploadScreen(file) {
   const image = await imageBytes(file);
   const stored = await api('/api/vfx/image', {revision:project.revision, filename:file.name, image});
@@ -1926,11 +1943,11 @@ async function uploadScreen(file) {
 }
 
 async function insertVfx(request, position) {
-  const minimum = request.preset === 'phones' ? .96*(request.files.length-1)+1.46 : .85;
+  const minimum = request.preset === 'phones' ? .96*(request.files.length-1)+1.46 : request.preset === 'focus' ? 1.2 : .85;
   const start = six(time);
   const remaining = project.duration-start;
   if (remaining < minimum-1e-6) throw new Error('Поставьте курсор раньше, чтобы эффект успел появиться.');
-  const length = Math.min(remaining, request.preset === 'phones' ? 4.8 : 3.2);
+  const length = Math.min(remaining, ['phones','focus'].includes(request.preset) ? 4.8 : 3.2);
   const screens = [];
   for (const file of request.files) {
     message('Загружаю скриншот…');
@@ -1953,9 +1970,229 @@ function effectLabel(effect) {
   return effect.title || effect.url || effect.nodes?.[0]?.label || effect.type;
 }
 
+let focusDraft;
+let focusMode;
+let focusDrag;
+
+function focusSlots(effect) {
+  return effect?.type === 'browser' && !effect.variant && Array.isArray(effect.shots) ?
+    effect.shots.flatMap((shot,i) => i>0 && shot.transition === 'focus' ? [i] : []) : [];
+}
+
+function closeFocusStage() {
+  focusMode = null;
+  focusDrag = null;
+  $('focusStage').hidden = true;
+  $('focusClose').hidden = true;
+}
+
+function readFocus(effect, slot) {
+  const shot = effect.shots[slot];
+  return {index:selectedEffect,shot:slot,wide:effect.shots[slot-1].crop ?? null,detail:shot.crop ?? null,
+    at:shot.at,seconds:shot.transition_seconds ?? .32,ease:shot.focus_ease ?? 'ease-in-out'};
+}
+
+function syncFocusFields(effect) {
+  closeFocusStage();
+  const slots = focusSlots(effect);
+  $('focusForm').hidden = !slots.length;
+  if (!slots.length) {
+    focusDraft = null;
+    return;
+  }
+  const slot = focusDraft?.index === selectedEffect && slots.includes(focusDraft.shot) ? focusDraft.shot : slots[0];
+  const list = $('focusPair');
+  list.replaceChildren(...slots.map(i => option(i, `${clock(effect.shots[i].at)} · ${effect.shots[i].label || 'Деталь'}`)));
+  list.value = slot;
+  focusDraft = readFocus(effect,slot);
+  $('focusAt').value = focusDraft.at;
+  $('focusSeconds').value = focusDraft.seconds;
+  $('focusEase').value = focusDraft.ease;
+  $('focusHint').textContent = 'Для выбора области откройте «Общий план» или «Деталь».';
+}
+
+function showFocusStage(mode) {
+  if (!focusDraft || beforeMode || busy) return;
+  video.pause();
+  updatePlay();
+  const {index,shot} = focusDraft;
+  focusMode = mode;
+  $('focusStage').hidden = false;
+  $('focusClose').hidden = false;
+  $('focusHint').textContent = mode === 'wide' ? 'Выделите общий план. Пунктир показывает видимую часть.' : 'Выделите деталь. Пунктир показывает видимую часть.';
+  const src = `/focus-image/${index}/${shot}?revision=${project.revision}`;
+  if ($('focusImage').getAttribute('src') !== src) $('focusImage').src = src;
+  else drawFocusRegion(focusDraft[mode]);
+}
+
+function focusImageArea() {
+  const image = $('focusImage'), rect = $('focusStage').getBoundingClientRect();
+  if (!image.complete || !image.naturalWidth) return null;
+  const scale = Math.min(rect.width/image.naturalWidth,rect.height/image.naturalHeight);
+  return {rect,scale,x:(rect.width-image.naturalWidth*scale)/2,y:(rect.height-image.naturalHeight*scale)/2,
+    width:image.naturalWidth,height:image.naturalHeight};
+}
+
+function drawFocusRegion(crop) {
+  const region = $('focusRectangle'), effective = $('focusEffective'), area = focusImageArea();
+  region.hidden = !area || !focusMode;
+  effective.hidden = region.hidden;
+  if (region.hidden) return;
+  const {scale,x,y,width,height} = area;
+  const [l,t,r,b] = crop ?? [0,0,width,height];
+  const placeBox = (node,left,top,w,h) => Object.assign(node.style,{
+    left:`${x+left*scale}px`,top:`${y+top*scale}px`,width:`${w*scale}px`,height:`${h*scale}px`});
+  placeBox(region,l,t,r-l,b-t);
+  const effect = project.timeline.effects[focusDraft.index];
+  const [vx,vy,vr,vb] = effect.box ?? [60,224,1020,1360];
+  const aspect = (vr-vx-36)/(vb-vy-258);
+  const w = Math.min(r-l,(b-t)*aspect), h = w/aspect;
+  placeBox(effective,(l+r-w)/2,(t+b-h)/2,w,h);
+}
+
+function focusPoint(event) {
+  const area = focusImageArea();
+  if (!area) return null;
+  const clampPixel = (n,limit) => Math.round(Math.max(0,Math.min(limit,n)));
+  return [clampPixel((event.clientX-area.rect.left-area.x)/area.scale,area.width),
+    clampPixel((event.clientY-area.rect.top-area.y)/area.scale,area.height)];
+}
+
+function draftRegion(from,to) {
+  return [Math.min(from[0],to[0]),Math.min(from[1],to[1]),Math.max(from[0],to[0]),Math.max(from[1],to[1])];
+}
+
+$('focusStage').addEventListener('pointerdown', event => {
+  event.stopPropagation();
+  if (!focusMode || busy || beforeMode || event.button !== 0) return;
+  const point = focusPoint(event);
+  if (!point) return;
+  focusDrag = {id:event.pointerId,from:point};
+  $('focusStage').setPointerCapture(event.pointerId);
+});
+$('focusStage').addEventListener('pointermove', event => {
+  if (focusDrag?.id === event.pointerId) {
+    const point = focusPoint(event);
+    if (point) drawFocusRegion(draftRegion(focusDrag.from,point));
+  }
+});
+$('focusStage').addEventListener('pointerup', event => {
+  if (focusDrag?.id !== event.pointerId) return;
+  const point = focusPoint(event);
+  if (point) {
+    const region = draftRegion(focusDrag.from,point);
+    if (region[2]-region[0]>=16 && region[3]-region[1]>=16) focusDraft[focusMode] = region;
+  }
+  focusDrag = null;
+  drawFocusRegion(focusDraft[focusMode]);
+});
+$('focusStage').addEventListener('pointercancel', () => {
+  focusDrag = null;
+  if (focusMode) drawFocusRegion(focusDraft[focusMode]);
+});
+$('focusImage').addEventListener('load', () => { if (focusMode) drawFocusRegion(focusDraft[focusMode]); });
+$('focusImage').addEventListener('error', () => { if (focusMode) message('Исходное изображение недоступно.',true); });
+new ResizeObserver(() => { if (focusMode) drawFocusRegion(focusDraft[focusMode]); }).observe($('focusStage'));
+$('focusWide').addEventListener('click', () => showFocusStage('wide'));
+$('focusDetail').addEventListener('click', () => showFocusStage('detail'));
+$('focusClose').addEventListener('click', closeFocusStage);
+$('focusPair').addEventListener('change', () => {
+  const effect = project.timeline.effects[selectedEffect];
+  const slot = Number($('focusPair').value);
+  focusDraft = readFocus(effect,slot);
+  syncFocusFields(effect);
+});
+$('focusForm').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!focusDraft || beforeMode) return;
+  const at=$('focusAt').valueAsNumber, seconds=$('focusSeconds').valueAsNumber;
+  const ease=$('focusEase').value, changes={...focusDraft,at,seconds,ease};
+  run(() => commit({kind:'focus-update',...changes},at+seconds/2));
+});
+
+function focusMarker(effect, slot, edge) {
+  const shot = effect.shots[slot];
+  const start = shot.at, duration = shot.transition_seconds ?? .32;
+  const at = edge === 'start' ? start : start+duration;
+  const marker = document.createElement('button');
+  marker.type = 'button';
+  marker.className = 'focus-marker';
+  marker.dataset.edge = edge;
+  marker.dataset.shot = slot;
+  marker.textContent = edge === 'start' ? '⇥' : '⇤';
+  marker.setAttribute('aria-label', `${edge === 'start' ? 'Начало' : 'Конец'} приближения ${clock(at)}`);
+  marker.style.left = `${100*at/project.duration}%`;
+  const previous = effect.shots[slot-1].at;
+  const next = effect.shots[slot+1]?.at ?? effect.end;
+  const constrained = value => {
+    const frame = 1/project.fps;
+    return edge === 'start' ?
+      Math.max(previous+frame,Math.min(next-duration-frame,value)) :
+      Math.max(start+.1,Math.min(next-frame,start+3,value));
+  };
+  const submit = to => {
+    if (Math.abs(to-at)<1e-6) return;
+    const draft = focusDraft?.index === selectedEffect && focusDraft.shot === slot ?
+      {...focusDraft,ease:$('focusEase').value} : readFocus(effect,slot);
+    const newStart = edge === 'start' ? to : start;
+    const seconds = edge === 'end' ? to-start : duration;
+    focusDraft = {...draft,at:six(newStart),seconds:six(seconds)};
+    run(async () => {
+      try {
+        await commit({kind:'focus-update',...focusDraft},newStart+seconds/2);
+      } catch (error) {
+        syncFocusFields(effect);
+        drawKeyTrack(effect);
+        throw error;
+      }
+    }).then(() => {
+      $('timelineKeys').querySelector(`.focus-marker[data-shot="${slot}"][data-edge="${edge}"]`)?.focus({preventScroll:true});
+    });
+  };
+  let drag, skipClick = false;
+  marker.addEventListener('pointerdown', event => {
+    if (busy || beforeMode || event.button !== 0) return;
+    marker.setPointerCapture(event.pointerId);
+    drag = {x:event.clientX, to:at};
+  });
+  marker.addEventListener('pointermove', event => {
+    if (!drag || (!drag.moved && Math.abs(event.clientX-drag.x)<3)) return;
+    drag.moved = true;
+    const seconds = at+(event.clientX-drag.x)*project.duration/montageScale.clientWidth;
+    drag.to = constrained(Math.round(seconds*project.fps)/project.fps);
+    marker.style.left = `${100*drag.to/project.duration}%`;
+  });
+  const reset = () => { drag=null; marker.style.left=`${100*at/project.duration}%`; };
+  marker.addEventListener('pointerup', () => {
+    const drop = drag;
+    reset();
+    if (!drop?.moved) return;
+    skipClick = true;
+    setTimeout(() => {skipClick=false;},0);
+    submit(drop.to);
+  });
+  marker.addEventListener('pointercancel',reset);
+  marker.addEventListener('lostpointercapture',reset);
+  marker.addEventListener('click', () => {
+    if (skipClick || busy || beforeMode) return;
+    focusDraft = readFocus(effect,slot);
+    syncFocusFields(effect);
+    workspaceTab('effect');
+    run(() => seek(edge === 'start' ? start : start+duration));
+  });
+  marker.addEventListener('keydown', event => {
+    if (!['ArrowLeft','ArrowRight'].includes(event.key) || busy || beforeMode) return;
+    event.preventDefault();
+    event.stopPropagation();
+    submit(constrained(at+(event.key === 'ArrowLeft' ? -1 : 1)/project.fps));
+  });
+  return marker;
+}
+
 function effectFields() {
   const effect = project.timeline.effects[selectedEffect];
   $('effectForm').hidden = !effect;
+  syncFocusFields(effect);
   const metric = effect?.variant === 'editorial-stat';
   $('metricForm').hidden = !metric;
   if (metric) {
@@ -2260,6 +2497,7 @@ function updatePlay() {
 }
 
 async function seek(seconds, refresh = false) {
+  closeFocusStage();
   if (refresh || !mediaDuration) syncMedia();
   time = Math.max(0, Math.min((montageFrames()-1)/project.fps, seconds));
   video.pause();
@@ -2306,6 +2544,7 @@ function chooseLayer(key) {
 }
 
 function setComparison(active) {
+  closeFocusStage();
   beforeMode = active;
   $('compare').setAttribute('aria-pressed', String(active));
   $('viewLabel').hidden = !active;
@@ -2750,6 +2989,12 @@ portrait.addEventListener('pointerdown', (event) => {
       selectedEffect = effectIndex;
       effectFields();
     }
+    if (hit.id.startsWith('focus:')) {
+      selectedEffect = effectIndex;
+      effectFields();
+      workspaceTab('effect');
+      return;
+    }
     if (hit.id.startsWith('metric:')) {
       workspaceTab('effect');
       return;
@@ -2875,6 +3120,7 @@ $('seek').addEventListener('input', () => {
 });
 $('seek').addEventListener('change', () => run(() => seek($('seek').valueAsNumber)));
 $('play').addEventListener('click', () => run(async () => {
+  closeFocusStage();
   if (sourceMode) switchSource(false);
   if (video.paused) await video.play();
   else {

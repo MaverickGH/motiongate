@@ -75,6 +75,9 @@ module MotionGate
             (file = @project.archive_file(archive[1]))
         response['Content-Disposition'] = 'attachment; filename="motiongate-project.zip"'
         deliver(request, response, file, 'application/zip')
+      elsif (focus = %r{\A/focus-image/(\d+)/(\d+)\z}.match(path)) &&
+            (asset = @project.focus_source(focus[1].to_i, focus[2].to_i))
+        deliver(request, response, *asset)
       elsif path == '/source.mp4'
         deliver(request, response, @project.source_for_ui, 'video/mp4')
       elsif path == '/favicon.ico'

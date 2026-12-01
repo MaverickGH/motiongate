@@ -8,6 +8,8 @@ MotionGate combines a **local Ruby editor for vertical footage** with a **proced
 
 ## Edit a vertical video
 
+Version 3.3 lets you draw the overview and detail crops for Focus inside the preview and move its timing markers on the timeline.
+
 Version 3.2 adds source-attributed metric cards with editable values and transform keys.
 
 Version 3.1 applies reference color and CAPS to individual clips and saves reusable looks. Edit them in preview, then export or import a look as JSON.
