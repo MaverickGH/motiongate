@@ -213,6 +213,7 @@ module MotionGate
       if legion
         effects.replace(legion.pace_events(effects, frames))
         plan['accents'] = legion.accents(frames, selected, existing + effects, total)
+        plan['legion_brand'] = legion.brand unless timeline['legion_brand'] == legion.brand
         plan['caption_change'] = legion.caption_change?(timeline)
       end
       plan
@@ -297,7 +298,7 @@ module MotionGate
     def edit_reference(state, data)
       plan = reference_plan(state, data)
       frames, effects, accents = plan.values_at('frames', 'effects', 'accents')
-      if frames.empty? && effects.empty? && !plan['caption_change']
+      if frames.empty? && effects.empty? && !plan['caption_change'] && !plan['legion_brand']
         raise InvalidEdit, 'В плане нет новых склеек, приёмов или оформления'
       end
 
@@ -309,6 +310,7 @@ module MotionGate
       end
       apply_reference_effects(state, plan, data) unless effects.empty?
       apply_legion_accents(state, accents) if accents && !accents.empty?
+      state.fetch('timeline')['legion_brand'] = plan['legion_brand'] if plan['legion_brand']
       LegionPreset.apply_caps(state.fetch('timeline')) if plan['caption_change']
       [0, seconds(frame_count(state))]
     end

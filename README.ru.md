@@ -1,12 +1,14 @@
-# MotionGate 3.5
+# MotionGate 3.6
 
 MotionGate объединяет **локальный Ruby-редактор вертикального видео** и инструменты Claude Code для процедурной анимации и графики поверх исходного видео.
 
-[English](README.md) · [Релиз 3.5 и ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v3.5.1) · [Руководство редактора](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
+[English](README.md) · [Релиз 3.6 и ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v3.6.0) · [Руководство редактора](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
 
-[![MotionGate 3.5. Монтаж Легиона](docs/images/motiongate-3.5-legion-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v3.5.1/motiongate-3.5-defender-demo.mp4)
+[![MotionGate 3.5. Монтаж Легиона](docs/images/motiongate-3.5-legion-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v3.6.0/motiongate-3.6-defender-demo.mp4)
 
 ## Что можно сделать в редакторе
+
+В 3.6 фон и угловой логотип можно выбрать в пресете «Монтаж Легиона» или на вкладке «Цвет» для всего проекта. В комплекте подсветка ведущего, холодная и тёплая туманности, орбитальная станция, светлая бумага и знак PWN THE GALAXY.
 
 В 3.5 появился пресет «Монтаж Легиона». Он анализирует склейки, движение и пики звука, раскладывает переходы и акценты по дорожкам и даёт первому плану от 2,4 с. Темп, CAPS и звук можно изменить в Ruby-редакторе.
 

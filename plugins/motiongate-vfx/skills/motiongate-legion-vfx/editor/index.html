@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MotionGate 3.5 · Редактор превью</title>
+  <title>MotionGate 3.6 · Редактор превью</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/editor.js"></script>
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.5</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.6</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -90,6 +90,8 @@
       </select></label>
       <fieldset id="legionReferenceOptions" class="showcaseGroup look-fields" hidden>
         <legend>Темп и акценты Легиона</legend>
+        <label>Фон проекта <select id="referenceBrandBackground"></select></label>
+        <label>Логотип в углу <select id="referenceBrandLogo"></select></label>
         <label>Первый план, минимум (с) <input id="legionOpeningHold" type="number" min="0.5" max="8" step="0.05" value="2.4" required></label>
         <label>Планы до 8-й секунды, минимум (с) <input id="legionOpeningMin" type="number" min="0.45" max="3.5" step="0.05" value="1.15" required></label>
         <label>Остальные планы, минимум (с) <input id="legionShotMin" type="number" min="0.35" max="3.5" step="0.05" value="0.75" required></label>
@@ -214,6 +216,14 @@
 <div id="scope-look" class="workspace-pane" role="tabpanel" aria-labelledby="tab-look" hidden>
   <section>
     <h2>Цвет видео</h2>
+    <form id="brandForm" class="look-fields">
+      <fieldset id="brandTools" class="showcaseGroup">
+        <legend>Оформление Легиона</legend>
+        <label>Фон проекта <select id="projectBrandBackground"></select></label>
+        <label>Логотип в углу <select id="projectBrandLogo"></select></label>
+        <button class="apply">Применить ко всему проекту</button>
+      </fieldset>
+    </form>
     <form id="creatorFilterForm" class="look-fields">
       <fieldset id="creatorFilterTools" class="showcaseGroup">
         <legend>Фильтры</legend>

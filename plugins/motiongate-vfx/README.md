@@ -1,4 +1,7 @@
-# MotionGate · Legion VFX Suite 2.7
+# MotionGate · Legion VFX Suite 3.6
+
+Версия 3.6 добавляет выбор фирменного фона и логотипа для всего проекта. Откройте **Цвет → Оформление Легиона** или выберите **Монтаж Легиона** во вкладке **Референс**. Файлы оформления входят в ZIP и работают локально.
+
 
 20 скиллов: режиссура, подбор исходных материалов, крупные CAPS-субтитры, общий исполняемый backend и 16 семейств графики. Backend поддерживает 16 типов эффектов: glass, orbit, spotlight, panel, timeline, cta, kinetic, callout, transition, terminal, metrics, comparison, browser, diagram, notifications, focus.
 

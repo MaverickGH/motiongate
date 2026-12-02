@@ -5,6 +5,16 @@ require 'json'
 module MotionGate
   class LegionPreset
     DEFAULTS = JSON.parse(File.read(File.expand_path('../presets/legion-reference-edit.json', __dir__))).freeze
+    BRAND_OPTIONS = JSON.parse(File.read(File.expand_path('../presets/legion-brand.json', __dir__))).freeze
+
+    def self.brand(value)
+      unless value.is_a?(Hash) && value.keys.sort == BRAND_OPTIONS.keys.sort &&
+             BRAND_OPTIONS.all? { |key, choices| choices.key?(value[key]) }
+        raise InvalidEdit, 'Выберите фон и логотип из каталога Легиона'
+      end
+      value.dup
+    end
+
     REFERENCE_LIMIT = 180
     MAX_ONSETS = 120
     SAMPLE_RATE = 24_000
@@ -14,10 +24,11 @@ module MotionGate
       'tick' => ['Щелчок на склейке', 0.092, -21]
     }.freeze
 
-    attr_reader :opening_hold, :opening_min, :shot_min
+    attr_reader :brand, :opening_hold, :opening_min, :shot_min
 
     def initialize(data, fps)
       @fps = fps
+      @brand = self.class.brand(data.fetch('legion_brand', DEFAULTS.fetch('legion_brand')))
       @opening_hold = setting(data, 'opening_hold', 0.5, 8)
       @opening_min = setting(data, 'opening_min', 0.45, 3.5)
       @shot_min = setting(data, 'shot_min', 0.35, 3.5)

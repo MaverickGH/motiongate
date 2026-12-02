@@ -67,6 +67,7 @@ function setBusy(value) {
   $('focusFile').disabled = value || beforeMode;
   $('metricFields').disabled = value || beforeMode;
   $('lookTools').disabled = value || beforeMode;
+  $('brandTools').disabled = value || beforeMode;
   $('creatorFilterTools').disabled = value || beforeMode;
   $('gradeFields').disabled = value || beforeMode;
   $('capsLookFields').disabled = value || beforeMode;
@@ -1264,7 +1265,7 @@ function referenceControls() {
   $('referenceLookScope').disabled = busy || beforeMode || !project;
   $('scanReference').disabled = busy || !project;
   $('applyReference').disabled = busy || beforeMode || referencePlan?.revision !== project?.revision ||
-    !(referencePlan?.frames.length || referencePlan?.effects.length || referencePlan?.caption_change);
+    !(referencePlan?.frames.length || referencePlan?.effects.length || referencePlan?.caption_change || referencePlan?.legion_brand);
 }
 
 function detectedCuts() {
@@ -1375,9 +1376,28 @@ function renderReferenceCuts() {
   drawReferenceMarks();
 }
 
+function setBrandFields(prefix, values) {
+  for (const [field, choices] of Object.entries(project.legion_brand_options)) {
+    const select = $(prefix + (field === 'logo' ? 'Logo' : 'Background'));
+    if (!select.options.length) {
+      select.replaceChildren(...Object.entries(choices).map(([id,label]) => option(id,label)));
+    }
+    select.value = values[field];
+  }
+}
+
+function brandSelection(prefix) {
+  return {background:$(prefix+'Background').value, logo:$(prefix+'Logo').value};
+}
+
+$('brandForm').addEventListener('submit', event => {
+  event.preventDefault();
+  run(() => commit({kind:'legion-brand', legion_brand:brandSelection('projectBrand')}));
+});
+
 function legionReferenceSettings() {
   if ($('referencePreset').value !== 'legion') return {};
-  return {preset:'legion', opening_hold:Number($('legionOpeningHold').value),
+  return {preset:'legion', legion_brand:brandSelection('referenceBrand'), opening_hold:Number($('legionOpeningHold').value),
     opening_min:Number($('legionOpeningMin').value), shot_min:Number($('legionShotMin').value),
     transitions:$('legionReferenceTransitions').checked, sound:$('legionReferenceSound').checked,
     large_caps:$('legionReferenceCaps').checked, beats:reference.audio_onsets || []};
@@ -1395,7 +1415,7 @@ async function refreshReferencePlan() {
   renderReferenceCuts();
   renderReferenceEvents();
   const settings = legionReferenceSettings();
-  if (!cuts.length && !events.length && !settings.large_caps) {
+  if (!cuts.length && !events.length && !settings.large_caps && !settings.legion_brand) {
     summary.textContent = 'Выберите приём или добавьте склейку.';
     return;
   }
@@ -1409,6 +1429,7 @@ async function refreshReferencePlan() {
     summary.textContent = `Новых склеек: ${plan.frames.length} · приёмов: ${plan.effects.length} · сдвинуто: ${adjusted} · пропущено: ${skipped}`;
     if (plan.accents) {
       summary.textContent += ` · переходов Легиона: ${plan.accents.filter(a=>a.transition).length} · звуков: ${plan.accents.filter(a=>a.sound).length}`;
+      if (plan.legion_brand) summary.textContent += ' · оформление Легиона';
       if (plan.caption_change) summary.textContent += ' · крупные CAPS';
     }
     renderReferenceCuts();
@@ -1459,6 +1480,7 @@ $('referencePreset').addEventListener('change', () => {
   $('referenceZoom').checked = active;
   if (active && project?.legion_reference_preset && !$('legionOpeningHold').dataset.initialized) {
     const defaults = project.legion_reference_preset;
+    setBrandFields('referenceBrand', project.timeline.legion_brand || defaults.legion_brand);
     $('legionOpeningHold').value = defaults.opening_hold;
     $('legionOpeningMin').value = defaults.opening_min;
     $('legionShotMin').value = defaults.shot_min;
@@ -1466,7 +1488,7 @@ $('referencePreset').addEventListener('change', () => {
   }
   refreshReferencePlan();
 });
-for (const id of ['legionOpeningHold','legionOpeningMin','legionShotMin','legionReferenceTransitions','legionReferenceSound','legionReferenceCaps']) {
+for (const id of ['legionOpeningHold','legionOpeningMin','legionShotMin','legionReferenceTransitions','legionReferenceSound','legionReferenceCaps','referenceBrandBackground','referenceBrandLogo']) {
   $(id).addEventListener('change', () => refreshReferencePlan());
 }
 $('referenceSensitivity').addEventListener('change', () => refreshReferencePlan());
@@ -2693,6 +2715,7 @@ function capsSettings() {
 }
 
 function syncLookForms() {
+  setBrandFields('projectBrand',project.timeline.legion_brand || {background:'source',logo:'classic'});
   if (lookScope && !targetClip()) lookScope = '';
   for (const id of ['lookScope','referenceLookScope']) {
     const select = $(id);
