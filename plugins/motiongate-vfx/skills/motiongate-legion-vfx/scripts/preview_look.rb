@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'json'
 require 'securerandom'
 
 module MotionGate
@@ -11,7 +12,9 @@ module MotionGate
     PRESET_LIMIT = 50
     STATS = %w[low mid high warm tint sat].freeze
     STYLES = %w[editorial outline punch glass].freeze
-    FONTS = %w[ubuntu-bold geist-bold inter-bold inter-black].freeze
+    ASSETS = File.expand_path('../assets', __dir__)
+    TYPEFACES = JSON.parse(File.read(File.join(ASSETS, 'typefaces.json'))).reject { |_, face| face['latin_only'] }.freeze
+    FONT_CHOICES = TYPEFACES.transform_values { |face| face.slice('label', 'weight') }.freeze
 
     module_function
 
@@ -34,7 +37,7 @@ module MotionGate
           values[key] = value.downcase
         end
         style, font = caps.values_at('style','font_role')
-        raise InvalidEdit, 'Выберите доступные стиль и шрифт CAPS' unless STYLES.include?(style) && FONTS.include?(font)
+        raise InvalidEdit, 'Выберите доступные стиль и шрифт CAPS' unless STYLES.include?(style) && TYPEFACES.key?(font)
         out['caption_look'] = values.merge('style'=>style,'font_role'=>font)
       end
       raise InvalidEdit, 'Нужны настройки цвета или CAPS' if out.empty?

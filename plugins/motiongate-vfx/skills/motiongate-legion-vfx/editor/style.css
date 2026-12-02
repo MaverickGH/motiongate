@@ -388,3 +388,14 @@ button.vfx-key:disabled { cursor: default; }
 [data-vfx-preset=focus] .preset-glyph { width: 21px; height: 17px; outline: 1px dashed currentColor; outline-offset: -5px; }
 #focusEffective { position: absolute; border: 1px dashed #fff8df; pointer-events: none; }
 #focusEffective[hidden] { display: none; }
+
+.font-sample {
+  margin: 8px 0;
+  padding: 10px 12px;
+  min-height: 1.4em;
+  border-left: 2px solid currentColor;
+  overflow-wrap: anywhere;
+  font-optical-sizing: none;
+  font-size: 24px;
+  line-height: 1.2;
+}
