@@ -167,6 +167,19 @@ class PreviewProjectTest < Minitest::Test
     assert_empty sequence.reference_plan(state, edit)['frames']
   end
 
+  def test_legion_brand_validates_before_replacing_project_settings
+    state = {'timeline' => {'effects' => []}}
+    brand = {'background' => 'station', 'logo' => 'site'}
+    edit = {'kind' => 'legion-brand', 'legion_brand' => brand}
+    assert_equal [0, 9], MotionGate::Edit.new(state, edit, 9).apply
+    assert_equal brand, state['timeline']['legion_brand']
+    invalid = brand.merge('background' => '../photo.png')
+    assert_raises(MotionGate::InvalidEdit) do
+      MotionGate::Edit.new(state, edit.merge('legion_brand' => invalid), 9).apply
+    end
+    assert_equal brand, state['timeline']['legion_brand']
+  end
+
   def test_legion_preset_holds_opening_and_anchors_its_editable_accents
     Dir.mktmpdir do |dir|
       state = {'captions' => [], 'timeline' => {'effects' => []}}

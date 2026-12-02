@@ -33,6 +33,10 @@ module MotionGate
     def apply
       timeline = @state.fetch('timeline')
       kind = @data.fetch('kind')
+      if kind == 'legion-brand'
+        timeline['legion_brand'] = LegionPreset.brand(@data.fetch('legion_brand'))
+        return [0, @duration]
+      end
       if kind == 'project-grade-all'
         timeline.merge!(PreviewLook.look('color_grade' => @data.fetch('color_grade')))
         looks = @state.fetch('clip_looks', {})
@@ -457,7 +461,7 @@ module MotionGate
                   'look_defaults' => look_defaults(state.fetch('timeline')),
                   'panel_boxes' => panel_boxes(state.fetch('timeline')),
                   'duration' => @sequence.seconds(@sequence.frame_count(state)), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
-                  'profiles' => PROFILES, 'legion_reference_preset' => LegionPreset::DEFAULTS, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
+                  'profiles' => PROFILES, 'legion_reference_preset' => LegionPreset::DEFAULTS, 'legion_brand_options' => LegionPreset::BRAND_OPTIONS, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
                   'media' => @sequence.view(state), 'sequence_active' => @sequence.active?(state),
                   'image_generation' => @graphic_assets.generation_available?,
                   'recovered' => @recovered, 'checkpoints' => @store.checkpoints)

@@ -5,6 +5,7 @@ from bisect import bisect_right
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageOps
 from render import Layout,probe
+from legion_brand import LegionBrand, LEGACY
 from effects import Motion,EFFECT_TYPES
 from effect_transform import pose, validate_transform
 from editorial_metric import validate_metric, validate_metric_fit
@@ -215,7 +216,9 @@ def main():
             for screen in effect['screens']:
                 motion.resolve(screen['image'])
         validate_graphic_assets(motion, effect)
+    branding=LegionBrand(data.get('legion_brand',LEGACY),w,h)
     cap=Layout(w,h,captions,[],font,caption_cfg)
+    cap.classic_mark = branding.logo == 'classic'
     looks = ClipLooks(data.get('clip_looks',[]),duration,grade,cap.caption_renderer,a.caption_style,a.caption_size)
     if a.validate_only:return
     start=a.still if a.still is not None else a.start
@@ -280,12 +283,16 @@ def main():
                 b,f=motion.layers(original,e,t);back=b if back is None else Image.alpha_composite(back,b);front=f if front is None else Image.alpha_composite(front,f)
                 if row is not None:
                     fronts.append((effect_index,e,f))
-            img=original
+            img=branding.background_frame(original,t)
             if back is not None:
-                img=Image.alpha_composite(img.convert('RGBA'),back).convert('RGB');img=Image.composite(original,img,mask)
+                img=Image.alpha_composite(img.convert('RGBA'),back).convert('RGB')
+            if back is not None or branding.background != 'source':
+                img=Image.composite(original,img,mask)
             if front is not None:img=Image.alpha_composite(img.convert('RGBA'),front).convert('RGB')
             position=next((e['caption_bottom'] for _,e in reversed(active)
                 if e['type']=='browser' and e.get('variant')=='presenter-stage' and e.get('caption_bottom') is not None),None)
+            if branding.logo == 'site':
+                branding.draw_site_mark(img)
             img=cap.draw(img,t,caption_bottom=position,caption_renderer=caption_renderer)
             if check is not None:
                 items=frame_items(active,t,cfg,crop)

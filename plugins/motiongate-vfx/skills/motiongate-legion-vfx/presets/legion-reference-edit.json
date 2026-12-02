@@ -13,5 +13,9 @@
     "accent": "#e5322d",
     "plate_color": "#0a111c",
     "plate_alpha": 249
+  },
+  "legion_brand": {
+    "background": "practical",
+    "logo": "site"
   }
 }

@@ -13,6 +13,7 @@ class Layout:
     def __init__(self,w,h,captions,timeline,font,caption_config=None):
         self.w,self.h=w,h; self.s=w/1080; self.captions=captions; self.starts=[c['start'] for c in captions]; self.timeline=timeline; self.fontpath=font; self.fonts={}
         self.caption_renderer=CaptionRenderer(w,h,font,caption_config)
+        self.classic_mark=True
         self.brand=json.loads((Path(__file__).resolve().parents[1]/'assets/legion-brand.json').read_text())
     def font(self,size):
         size=max(9,round(size*self.s))
@@ -75,8 +76,9 @@ class Layout:
         # All coordinates below use 1080-wide design space.
         for e in self.timeline:
             if e['start']<=t<e['end']: self.effect(img,e,t)
-        self.mark(img,48,48,46); d=ImageDraw.Draw(img)
-        self.text(d,(109,59),'ЛЕГИОН / CYBER',22,CREAM,stroke=1)
+        if self.classic_mark:
+            self.mark(img,48,48,46)
+            self.text(ImageDraw.Draw(img),(109,59),'ЛЕГИОН / CYBER',22,CREAM,stroke=1)
         index=bisect.bisect_right(self.starts,t)-1
         if index>=0:
             c=self.captions[index]

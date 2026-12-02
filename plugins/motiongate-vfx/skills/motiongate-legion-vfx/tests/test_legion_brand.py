@@ -1,0 +1,34 @@
+import sys
+import unittest
+from pathlib import Path
+from PIL import Image, ImageChops
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+from legion_brand import CATALOG, LEGACY, LegionBrand
+
+
+class LegionBrandTest(unittest.TestCase):
+    def test_bundled_backgrounds_and_marks(self):
+        frame = Image.new('RGB',(180,320),'#546877')
+        for choice in CATALOG['background']:
+            style = LegionBrand({'background':choice,'logo':'site'},*frame.size)
+            background = style.background_frame(frame,1.3)
+            self.assertEqual(frame.size, background.size)
+            if choice == 'source':
+                self.assertIs(background,frame)
+            else:
+                self.assertIsNotNone(ImageChops.difference(background,frame).getbbox())
+        for color in ('black','white'):
+            surface = Image.new('RGB',frame.size,color)
+            before = surface.copy()
+            style.draw_site_mark(surface)
+            bounds = ImageChops.difference(before,surface).getbbox()
+            self.assertIsNotNone(bounds)
+            self.assertLess(bounds[2],frame.width//3)
+            self.assertLess(bounds[3],frame.height//8)
+
+    def test_validated_selections(self):
+        LegionBrand(LEGACY,180,320)
+        for selection in (None, {}, {'background':'missing','logo':'site'}, {'background':'station','logo':[]}):
+            with self.assertRaises(ValueError):
+                LegionBrand(selection,180,320)
