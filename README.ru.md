@@ -1,12 +1,14 @@
-# MotionGate 3.7
+# MotionGate 3.8
 
 MotionGate объединяет **локальный Ruby-редактор вертикального видео** и инструменты Claude Code для процедурной анимации и графики поверх исходного видео.
 
-[English](README.md) · [Релиз 3.7 и ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v3.7.0) · [Руководство редактора](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
+[English](README.md) · [Релиз 3.8 и ZIP](https://github.com/MaverickGH/motiongate/releases/tag/v3.8.0) · [Руководство редактора](plugins/motiongate-vfx/skills/motiongate-legion-vfx/references/preview-editor.md)
 
-[![MotionGate 3.7. Переходы между фонами](docs/images/motiongate-3.7-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v3.7.0/motiongate-3.7-defender-demo.mp4)
+[![MotionGate 3.8. Шрифты Defender XDR до и после](docs/images/motiongate-3.8-cover.webp)](https://github.com/MaverickGH/motiongate/releases/download/v3.8.0/motiongate-3.8-defender-fonts.mp4)
 
 ## Что можно сделать в редакторе
+
+В 3.8 выберите одно из девяти начертаний с кириллицей. Вкладка **CAPS** показывает образец текущей реплики и применяет шрифт к проекту или клипу. На вкладке **VFX → Шрифт графики** можно отдельно оформить заголовки и подписи одного эффекта. Все шрифты входят в комплект.
 
 В 3.7 фон и логотип можно менять отдельно для каждого клипа. Во вкладке «Цвет» длительность перехода задаётся на входящем клипе. Правки сохраняются в переносимом проекте.
 
