@@ -8,6 +8,8 @@ MotionGate combines a **local Ruby editor for vertical footage** with a **proced
 
 ## Edit a vertical video
 
+In 3.7, choose the background and corner logo per clip in the Color inspector. Set the incoming background dissolve in seconds. Each field can inherit the project default.
+
 In 3.6, choose a background and corner logo when applying the Legion preset or in the Color inspector for the entire project. The kit includes presenter lighting, two nebula palettes, an orbital station, paper and the PWN THE GALAXY mark.
 
 Version 3.5 adds the Legion editing preset. It reads reference cuts, motion and audio onsets and creates editable cut, transition, sound and CAPS elements. The opening shot holds for at least 2.4 seconds by default.

@@ -39,6 +39,7 @@ module MotionGate
       sequence = state['sequence'] || seed(state)
       visible_clips = sequence['clips'].map do |clip|
         clip.reject { |key, _| %w[captions file mask caption_link].include?(key) }.merge(
+          'brand' => state.fetch('clip_brands', {})[clip.fetch('id')],
           'caption_count' => clip.fetch('captions').length, 'look' => state.fetch('clip_looks', {})[clip.fetch('id')])
       end
       sequence.merge('clips' => visible_clips)
@@ -61,6 +62,50 @@ module MotionGate
 
         look.merge('start' => seconds(offset), 'end' => seconds(offset+clip.fetch('out')-clip.fetch('in')))
       end.compact
+    end
+
+    # Keep overrides on clip IDs. Resolve joins against the current sequence so a
+    # reorder, trim or a change to the project default also updates its neighbours.
+    def edit_brand(state, data)
+      id = data.fetch('clip')
+      start, = clip_interval(state, id)
+      value = data.fetch('brand')
+      choices = LegionPreset::BRAND_OPTIONS
+      unless value.is_a?(Hash) && (value.keys - choices.keys - ['fade']).empty? &&
+             choices.all? { |key, options| !value.key?(key) || options.key?(value[key]) }
+        raise InvalidEdit, 'Выберите фон и логотип из каталога Легиона'
+      end
+      fade = numeric(value.fetch('fade', 0), 0, 3)
+      override = value.reject { |key, _| key == 'fade' }
+      override['fade'] = fade if fade.positive?
+      all = state['clip_brands'] ||= {}
+      override.empty? ? all.delete(id) : all[id] = override
+      [start, seconds(frame_count(state))]
+    end
+
+    def brand_ranges(state)
+      overrides = state.fetch('clip_brands', {})
+      return [] if overrides.empty?
+
+      defaults = state.fetch('timeline').fetch('legion_brand', {'background'=>'source', 'logo'=>'classic'})
+      rows = ranges(state).map do |clip, offset|
+        own = overrides.fetch(clip.fetch('id'), {})
+        defaults.merge(own).merge('start' => seconds(offset), 'end' => seconds(offset + clip['out'] - clip['in']))
+      end
+      previous = nil
+      rows.chunk { |row| row.fetch('background') }.each do |background, group|
+        first = group.first.fetch('start')
+        length = ((group.last.fetch('end') - first) * @fps).round
+        frames = [(group.first.fetch('fade', 0) * @fps).round, length].min
+        if previous && frames > 1
+          finish = first + seconds(frames - 1)
+          group.take_while { |row| row['start'] < finish }.each do |row|
+            row['transition'] = {'from' => previous, 'start' => first, 'end' => finish}
+          end
+        end
+        previous = background
+      end
+      rows.each { |row| row.delete('fade') }
     end
 
     def upload(extension)
@@ -151,6 +196,7 @@ module MotionGate
 
         clips.delete(find(clips, data.fetch('id')))
         state['clip_looks']&.delete(data.fetch('id'))
+        state['clip_brands']&.delete(data.fetch('id'))
         tracks.each_value { |track| track['items'].reject! { |item| item['clip'] == data['id'] } }
       else
         audio_edit(state, tracks, data)
@@ -360,6 +406,8 @@ module MotionGate
       copy = clip.merge('in' => at, 'id' => SecureRandom.hex(8))
       clip['out'] = at
       clips.insert(clips.index(clip)+1, copy)
+      brands = state['clip_brands']
+      brands[copy['id']] = brands[clip['id']].dup if brands&.key?(clip['id'])
       looks = state['clip_looks']
       looks[copy['id']] = looks[clip['id']].dup if looks&.key?(clip['id'])
       tracks.each_value do |track|
