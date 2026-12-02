@@ -1,4 +1,5 @@
 """Packaged project backgrounds and corner marks for the Legion editor."""
+from bisect import bisect_right
 import json
 import math
 from pathlib import Path
@@ -62,3 +63,61 @@ class LegionBrand:
             self.marks[theme] = (tile,pad)
         tile,pad = self.marks[theme]
         frame.paste(tile,(x-pad,y-pad),tile)
+
+
+class ClipBrands:
+    """Resolve the same background mix for a seek, a preview window and a full export."""
+
+    def __init__(self, default, rows, width, height):
+        self._size = width, height
+        self._styles = {}
+        self.default = self.style(default)
+        self.starts = []
+        self.rows = []
+        if not isinstance(rows, list):
+            raise ValueError('Expected a list of clip brand ranges')
+        previous_end = 0
+        for row in rows:
+            start, end = row['start'], row['end']
+            if not all(self.valid_time(t) for t in (start, end)) or start != previous_end or end <= start:
+                raise ValueError('Clip brand ranges must be contiguous and ordered')
+            current = self.style({field: row[field] for field in CATALOG})
+            transition = row.get('transition')
+            blend = None
+            if transition is not None:
+                left, right = transition['start'], transition['end']
+                if not all(self.valid_time(t) for t in (left, right)) or not left <= start < right or right-left > 3.001:
+                    raise ValueError('Invalid clip background transition')
+                previous = self.style({'background': transition['from'], 'logo': current.logo})
+                blend = previous, left, right
+            self.starts.append(start)
+            self.rows.append((end, current, blend))
+            previous_end = end
+
+    @staticmethod
+    def valid_time(value):
+        return type(value) in (float, int) and math.isfinite(value) and value >= 0
+
+    def style(self, selection):
+        if not isinstance(selection, dict) or set(selection) != set(CATALOG):
+            raise ValueError('Invalid Legion brand settings')
+        key = selection['background'], selection['logo']
+        if not all(isinstance(value, str) for value in key):
+            raise ValueError('Invalid Legion brand choice')
+        if key not in self._styles:
+            self._styles[key] = LegionBrand(selection, *self._size)
+        return self._styles[key]
+
+    def frame(self, original, time):
+        index = bisect_right(self.starts, time + 1e-8) - 1
+        if index < 0 or time >= self.rows[index][0] - 1e-8:
+            return self.default.background_frame(original, time), self.default
+        _, current, transition = self.rows[index]
+        background = current.background_frame(original, time)
+        if transition:
+            previous, start, end = transition
+            if time < end:
+                progress = max(0, (time-start)/(end-start))
+                weight = progress * progress * (3 - 2*progress)
+                background = Image.blend(previous.background_frame(original, time), background, weight)
+        return background, current

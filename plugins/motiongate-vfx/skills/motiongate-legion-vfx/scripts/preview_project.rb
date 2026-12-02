@@ -521,6 +521,8 @@ module MotionGate
         candidate = JSON.parse(JSON.generate(@state))
         duration = @sequence.active?(@state) ? @sequence.seconds(@sequence.frame_count(@state)) : @duration
         case data['kind']
+        when 'clip-brand'
+          interval = @sequence.edit_brand(candidate, data)
         when 'clip-look'
           interval = @sequence.clip_interval(candidate, data.fetch('clip'))
           PreviewLook.edit_clip(candidate, data)
@@ -819,9 +821,12 @@ module MotionGate
     end
 
     def render_timeline(state)
-      timeline = state.fetch('timeline')
-      ranges = @sequence.look_ranges(state)
-      ranges.empty? ? timeline : timeline.merge('clip_looks' => ranges)
+      timeline = state.fetch('timeline').dup
+      looks = @sequence.look_ranges(state)
+      timeline['clip_looks'] = looks unless looks.empty?
+      brands = @sequence.brand_ranges(state)
+      timeline['clip_brands'] = brands unless brands.empty?
+      timeline
     end
 
     def validate(state)
@@ -844,6 +849,7 @@ module MotionGate
               timeline.fetch('source_crops', []).select(&overlaps), active.call(timeline.fetch('effects')),
               state.fetch('captions').select(&overlaps)]
       data << @sequence.look_ranges(state).select(&overlaps)
+      data << @sequence.brand_ranges(state).select(&overlaps)
       data << state['sequence'] if @sequence.active?(state)
       Digest::SHA256.hexdigest(JSON.generate(data))[0, 24]
     end

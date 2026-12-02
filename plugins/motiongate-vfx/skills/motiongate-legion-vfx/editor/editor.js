@@ -772,7 +772,11 @@ function clipSelection(id, open = false) {
   for (const row of $('clipList').children) row.hidden = row.dataset.clip !== id;
   $('clipInspectorEmpty').hidden = id !== null;
   $('editClipLook').hidden = id === null;
-  if (open) workspaceTab('clip');
+  if (open) {
+    lookScope = id || '';
+    syncLookForms();
+    workspaceTab('clip');
+  }
   trimButtons();
 }
 
@@ -1000,8 +1004,8 @@ function syncPrecision() {
   $('montageClips').replaceChildren(...montageClips.map((clip,index) => {
     const bar = rangeBlock('precision-clip', clip.start, clip.end);
     bar.dataset.clip = clip.id;
-    bar.dataset.look = Boolean(clip.look);
-    const lookLabel = clip.look ? ' · своё оформление' : '';
+    bar.dataset.look = Boolean(clip.look || clip.brand);
+    const lookLabel = clip.look || clip.brand ? ' · своё оформление' : '';
     bar.title = `${clip.label} · кадры исходника ${clip.in}–${clip.out-1}${lookLabel}`;
     bar.append(clipFace(clip,index));
     for (const [edge,label] of [['in','Вход'], ['out','Выход']]) {
@@ -1376,13 +1380,13 @@ function renderReferenceCuts() {
   drawReferenceMarks();
 }
 
-function setBrandFields(prefix, values) {
+function setBrandFields(prefix, values, inherited = null) {
   for (const [field, choices] of Object.entries(project.legion_brand_options)) {
     const select = $(prefix + (field === 'logo' ? 'Logo' : 'Background'));
-    if (!select.options.length) {
-      select.replaceChildren(...Object.entries(choices).map(([id,label]) => option(id,label)));
-    }
-    select.value = values[field];
+    const entries = Object.entries(choices).map(([id,label]) => option(id,label));
+    if (inherited) entries.unshift(option('', 'Из проекта · ' + choices[inherited[field]]));
+    select.replaceChildren(...entries);
+    select.value = values[field] ?? '';
   }
 }
 
@@ -1392,7 +1396,26 @@ function brandSelection(prefix) {
 
 $('brandForm').addEventListener('submit', event => {
   event.preventDefault();
-  run(() => commit({kind:'legion-brand', legion_brand:brandSelection('projectBrand')}));
+  const clip = targetClip();
+  const values = brandSelection('projectBrand');
+  if (clip) {
+    const brand = Object.fromEntries(Object.entries(values).filter(([,value]) => value));
+    brand.fade = Number($('brandFade').value);
+    run(() => commit({kind:'clip-brand', clip:clip.id, brand}, lookPreviewTime(false)));
+  } else {
+    run(() => commit({kind:'legion-brand', legion_brand:values}));
+  }
+});
+
+$('watchBrandJoin').addEventListener('click', () => {
+  const clip = targetClip();
+  if (!clip || !clip.start) return;
+  run(async () => {
+    switchSource(false);
+    await seek(Math.max(0, clip.start / project.fps - 0.4));
+    await video.play();
+    updatePlay();
+  });
 });
 
 function legionReferenceSettings() {
@@ -2715,7 +2738,6 @@ function capsSettings() {
 }
 
 function syncLookForms() {
-  setBrandFields('projectBrand',project.timeline.legion_brand || {background:'source',logo:'classic'});
   if (lookScope && !targetClip()) lookScope = '';
   for (const id of ['lookScope','referenceLookScope']) {
     const select = $(id);
@@ -2725,6 +2747,12 @@ function syncLookForms() {
   }
   const clip = targetClip();
   const own = clip?.look;
+  const defaults = project.timeline.legion_brand || {background:'source',logo:'classic'};
+  setBrandFields('projectBrand', clip ? clip.brand || {} : defaults, clip ? defaults : null);
+  $('brandFadeLabel').hidden = !clip || clip.start === 0;
+  $('watchBrandJoin').hidden = !clip || clip.start === 0;
+  $('brandFade').value = clip?.brand?.fade ?? 0;
+  $('applyBrand').textContent = clip ? 'Применить к клипу' : 'Применить ко всему проекту';
   $('creatorFilterAllLabel').hidden = Boolean(clip) || !montageClips.some(item => item.look?.color_grade);
   $('lookSource').textContent = clip ?
     `Цвет: ${own?.color_grade ? 'клип' : 'проект'} · CAPS: ${own?.caption_look ? 'клип' : 'проект'}` :

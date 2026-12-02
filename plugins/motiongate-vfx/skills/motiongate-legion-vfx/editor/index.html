@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.6</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.7</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -209,7 +209,7 @@
 <section class="clip-inspector"><h2>Клип</h2>
   <p id="clipInspectorEmpty" class="quiet">Выберите клип на таймлайне.</p>
   <fieldset id="clipInspector" class="showcaseGroup">
-    <button id="editClipLook" type="button">Цвет и CAPS клипа</button>
+    <button id="editClipLook" type="button">Цвет, CAPS и оформление клипа</button>
     <ol id="clipList" class="media-list"></ol>
   </fieldset>
 </section></div>
@@ -219,9 +219,13 @@
     <form id="brandForm" class="look-fields">
       <fieldset id="brandTools" class="showcaseGroup">
         <legend>Оформление Легиона</legend>
-        <label>Фон проекта <select id="projectBrandBackground"></select></label>
+        <label>Фон <select id="projectBrandBackground"></select></label>
         <label>Логотип в углу <select id="projectBrandLogo"></select></label>
-        <button class="apply">Применить ко всему проекту</button>
+        <label id="brandFadeLabel" hidden>Переход фона, сек. · 0 для склейки
+          <input id="brandFade" type="number" min="0" max="3" step="0.01" value="0">
+        </label>
+        <button id="applyBrand" class="apply">Применить ко всему проекту</button>
+        <button id="watchBrandJoin" type="button" hidden>Воспроизвести склейку</button>
       </fieldset>
     </form>
     <form id="creatorFilterForm" class="look-fields">

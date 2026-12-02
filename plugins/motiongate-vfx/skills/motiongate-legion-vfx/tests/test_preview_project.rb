@@ -180,6 +180,40 @@ class PreviewProjectTest < Minitest::Test
     assert_equal brand, state['timeline']['legion_brand']
   end
 
+  def test_clip_brand_follows_clip_ids_and_recomputes_fades
+    state = {'captions' => [], 'timeline' => {'effects' => [], 'legion_brand' => {'background'=>'paper', 'logo'=>'site'}}}
+    seq = MotionGate::PreviewSequence.new(source:'video.mp4', mask:'mask.mkv', frames:150, fps:30, cache:'.', project_file:'sample.json')
+    set = ->(id, brand) { seq.edit_brand(state, {'clip'=>id, 'brand'=>brand}) }
+    split = ->(id, at) { seq.edit(state, {'kind'=>'clip-split', 'id'=>id, 'at_frame'=>at}) }
+    set.call('source', {'logo'=>'none'})
+    split.call('source', 60)
+    b = seq.view(state)['clips'].last.fetch('id')
+    set.call(b, {'background'=>'station', 'fade'=>1})
+    split.call(b, 70)
+    c = seq.view(state)['clips'].last.fetch('id')
+    rows = seq.brand_ranges(state)
+    assert_equal %w[none site site], rows.map { |r| r['logo'] }
+    assert_equal ['paper','station','station'], rows.map { |r| r['background'] }
+    assert_nil rows[0]['transition']
+    assert_equal({'from'=>'paper', 'start'=>2.0, 'end'=>89.fdiv(30)}, rows[1]['transition'])
+    assert_equal rows[1]['transition'], rows[2]['transition']
+    state['timeline']['legion_brand']['background'] = 'warm'
+    assert_equal 'warm', seq.brand_ranges(state)[1]['transition']['from']
+    seq.edit(state, {'kind'=>'clip-move', 'id'=>c, 'index'=>0})
+    rows = seq.brand_ranges(state)
+    assert_nil rows[0]['transition']
+    assert_equal 'warm', rows[2]['transition']['from']
+    assert_in_delta rows[2]['end'] - 1.fdiv(30), rows[2]['transition']['end'], 1e-8
+    set.call(b, {'fade'=>0})
+    assert_nil seq.view(state)['clips'].last['brand']
+    assert_nil seq.brand_ranges(state).last['transition']
+    assert_raises(MotionGate::InvalidEdit) { set.call('bad-id', {}) }
+    assert_raises(MotionGate::InvalidEdit) { set.call(c, {'background'=>'../file'}) }
+    assert_raises(MotionGate::InvalidEdit) { set.call(c, {'fade'=>3.5}) }
+    seq.edit(state, {'kind'=>'clip-delete', 'id'=>c})
+    refute state.fetch('clip_brands').key?(c)
+  end
+
   def test_legion_preset_holds_opening_and_anchors_its_editable_accents
     Dir.mktmpdir do |dir|
       state = {'captions' => [], 'timeline' => {'effects' => []}}
