@@ -39,7 +39,7 @@ def _structure(p, label, time):
 
 
 def _metal_word(p, layer, word, xy, size, time):
-    family = 'anton' if word.isascii() else 'inter-black'
+    family = p.config.get('text_font') or ('anton' if word.isascii() else 'inter-black')
     face = load_named_font(family,round(size*p.s))
     while face.getlength(word) > 962*p.s and size > 50:
         size -= 2

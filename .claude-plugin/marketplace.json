@@ -13,7 +13,7 @@
     {
       "name": "motiongate-vfx",
       "source": "./plugins/motiongate-vfx",
-      "description": "Legion VFX Suite 3.7: per-clip Legion backgrounds, dissolves and corner logos in the Ruby editing workspace with per-clip color, CAPS and portable look presets, timeline VFX, audio checks and portable ZIP projects. Python + FFmpeg."
+      "description": "Legion VFX Suite 3.8: choose offline Cyrillic fonts for CAPS and VFX titles. Local Ruby timeline editor with per-clip looks, background dissolves, audio tracks and portable ZIP projects."
     }
   ]
 }

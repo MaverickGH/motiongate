@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.7</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true">M</span> MotionGate <span class="version">3.8</span></div>
     <div id="workspaceName" class="workspace-name" aria-label="Имя проекта"></div>
     <div class="mast-actions">
       <button id="undo" type="button" disabled title="⌘Z / Ctrl+Z">Отменить</button>
@@ -272,11 +272,12 @@
                 <select name="style"><option value="editorial">Плашка</option><option value="glass">Плашка с контуром</option><option value="punch">Акцент под словом</option><option value="outline">Контур текста</option></select>
               </label>
               <label>Шрифт
-                <select name="font_role"><option value="ubuntu-bold">Ubuntu Bold</option><option value="geist-bold">Geist Bold</option><option value="inter-bold">Inter Bold</option><option value="inter-black">Inter Black</option></select>
+                <select id="capsTypeface" name="font_role"></select>
               </label>
               <label>Кегль <input name="size" type="number" min="56" max="150" required></label>
               <label>Нижняя граница, px <input name="bottom" type="number" min="240" max="1920" required></label>
             </div>
+            <p id="capsFontSample" class="font-sample" aria-label="Образец шрифта субтитров"></p>
             <div class="look-swatches">
               <label>Текст <input name="text" type="color"></label>
               <label>Акцент <input name="accent" type="color"></label>
@@ -348,6 +349,20 @@
             <button id="duplicateEffect" type="button">Дублировать</button>
             <button id="deleteEffect" type="button">Удалить эффект</button>
           </div>
+        </form>
+        <form id="graphicsFontForm" class="look-fields">
+          <fieldset id="graphicsFontTools" class="showcaseGroup">
+            <legend>Шрифт графики</legend>
+            <label>Область правки
+              <select id="graphicsFontScope">
+                <option value="project">Вся графика проекта</option>
+                <option value="effect">Выбранный эффект</option>
+              </select>
+            </label>
+            <label>Шрифт заголовков и подписей <select id="graphicsTypeface"></select></label>
+            <p id="graphicsFontSample" class="font-sample" aria-label="Образец шрифта графики"></p>
+            <button class="apply">Применить шрифт</button>
+          </fieldset>
         </form>
         <form id="focusForm" hidden>
           <fieldset id="focusFields" class="showcaseGroup">

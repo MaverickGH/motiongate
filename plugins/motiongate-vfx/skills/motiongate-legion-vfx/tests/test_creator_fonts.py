@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE/'scripts'))
 
 from caption_layout import CaptionRenderer
-from font_roles import load_named_font, validate_font_roles
+from font_roles import TYPEFACES, load_named_font, validate_font_roles
 
 
 class CreatorFontTests(unittest.TestCase):
@@ -23,6 +23,19 @@ class CreatorFontTests(unittest.TestCase):
             bytes(caption.font(101).getmask('\U0010ffff')),
         )
         self.assertEqual(load_named_font(roles['mono'],40).getname()[0],'IBM Plex Mono')
+
+    def test_editor_catalog_renders_russian_and_has_redistribution_sources(self):
+        sources = json.loads((HERE / 'assets/font-sources.json').read_text())
+        for name, face in TYPEFACES.items():
+            if face.get('latin_only'):
+                continue
+            with self.subTest(name=name):
+                validate_font_roles({'caption': name})
+                font = load_named_font(name, 44)
+                missing = bytes(font.getmask('\U0010ffff'))
+                for char in 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё':
+                    self.assertNotEqual(bytes(font.getmask(char)), missing, char)
+                self.assertTrue((HERE / 'assets' / sources[face['file']]['license']).is_file())
 
     def test_latin_only_font_is_rejected_for_captions(self):
         with self.assertRaisesRegex(ValueError,'lacks Cyrillic'):

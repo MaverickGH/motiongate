@@ -1,0 +1,13 @@
+{
+  "ubuntu-bold":     {"label": "Ubuntu Bold", "file": "ubuntu-700.ttf", "weight": 700},
+  "inter-bold":      {"label": "Inter Bold", "file": "fonts/Inter-Variable.ttf", "weight": 700, "instance": "Bold"},
+  "inter-black":     {"label": "Inter Black", "file": "fonts/Inter-Variable.ttf", "weight": 900, "instance": "Black"},
+  "oswald-bold":     {"label": "Oswald Bold", "file": "fonts/Oswald-Variable.ttf", "weight": 700, "instance": "Bold"},
+  "geist-bold":      {"label": "Geist Bold", "file": "fonts/Geist-Bold.ttf", "weight": 700},
+  "geist-regular":   {"label": "Geist Regular", "file": "fonts/Geist-Regular.ttf", "weight": 400},
+  "pt-serif-bold":   {"label": "PT Serif Bold", "file": "fonts/PTSerif-Bold.ttf", "weight": 700},
+  "ibm-plex-mono":   {"label": "IBM Plex Mono", "file": "fonts/IBMPlexMono-Regular.ttf", "weight": 400},
+  "ubuntu-mono":     {"label": "Ubuntu Mono", "file": "ubuntu-mono.ttf", "weight": 400},
+  "anton":           {"label": "Anton", "file": "fonts/Anton-Regular.ttf", "weight": 400, "latin_only": true},
+  "albert-sans-bold":{"label": "Albert Sans Bold", "file": "fonts/AlbertSans-VariableFont_wght.ttf", "weight": 700, "instance": "Bold", "latin_only": true}
+}

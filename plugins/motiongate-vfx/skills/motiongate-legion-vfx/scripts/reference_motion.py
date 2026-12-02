@@ -204,8 +204,27 @@ def main():
                 if len(box)!=4 or not all(type(v) in (int,float) and math.isfinite(v) and -1<v<2 for v in box) or not (box[0]<box[2] and box[1]<box[3]):
                     raise ValueError('Invalid head-track bounds')
     font=str(HERE/'assets/ubuntu-700.ttf')
-    motion=Motion(w,h,font,[]);motion.configure(cfg,a.assets or asset_root)
+    # A compositor caches text widths and pre-rendered artwork. Share it only
+    # among effects using the same typography, including during fit checks.
+    motions_by_font = {}
+    effect_motions = []
+    project_font = data.get('text_font')
+    if project_font is not None:
+        validate_font_roles({'caption': project_font})
     for effect in effects:
+        chosen = effect.get('text_font') or project_font
+        if chosen is not None:
+            validate_font_roles({'caption': chosen})
+        if chosen not in motions_by_font:
+            style = cfg
+            if chosen is not None:
+                style = {**cfg, 'text_font': chosen,
+                         'fonts': {'mono': 'ubuntu-mono', **roles, 'display': chosen, 'body': chosen}}
+            motion = Motion(w,h,font,[])
+            motion.configure(style, a.assets or asset_root)
+            motions_by_font[chosen] = motion
+        motion = motions_by_font[chosen]
+        effect_motions.append(motion)
         if effect['type']=='browser' and effect.get('shots') and any(s.get('transition')=='focus' for s in effect['shots']):
             validate_sequence_assets(motion,effect)
         if (effect['type'], effect.get('variant')) == ('metrics', 'editorial-stat'):
@@ -279,7 +298,7 @@ def main():
             for effect_index,e in active:
                 if e.get('variant')=='source-zoom':
                     continue
-                b,f=motion.layers(original,e,t);back=b if back is None else Image.alpha_composite(back,b);front=f if front is None else Image.alpha_composite(front,f)
+                b,f=effect_motions[effect_index].layers(original,e,t);back=b if back is None else Image.alpha_composite(back,b);front=f if front is None else Image.alpha_composite(front,f)
                 if row is not None:
                     fronts.append((effect_index,e,f))
             img, branding = brands.frame(original,t)

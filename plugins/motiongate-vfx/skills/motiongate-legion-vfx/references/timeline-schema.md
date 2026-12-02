@@ -71,3 +71,8 @@ Use the [showcase variants](showcase.md) for staggered phones (`browser/phone-sh
 An effect can carry `transform_anchor:[x,y]` in design pixels and `transform_keys` with absolute `at`, `x`, `y`, `scale`, `angle` and `opacity`. Position locates the anchor. Scale is uniform, 1 is the original size. Angles are clockwise degrees and may span multiple turns. Opacity ranges from 0 to 1. Keys are sorted and inside the effect interval. Each key can set an outgoing segment curve with `ease` (`linear`, `ease-in`, `ease-out` or `ease-in-out`) and optionally `ease_strength` (0–1, default 1). Linear is the default for existing timelines. The same progress applies to all five fields. The renderer holds endpoints outside the keyed range. Each graphics plane is transformed before compositing with the person matte. CAPS and audio retain their original timeline timing.
 
 The `source-zoom` variant of `focus` uses keyed `x`, `y` and `scale` to crop footage and its matte together around the selected center. CAPS and layer graphics are composited afterward.
+
+
+### Шрифты графики
+
+Необязательное поле `text_font` на уровне таймлайна задаёт гарнитуру заголовков и подписей эффектов. Поле с тем же именем внутри отдельного эффекта имеет приоритет. Если поля отсутствуют, композитор берет шрифты из оформления. Идентификаторы кириллических начертаний перечислены в `assets/typefaces.json`. Для субтитров используется отдельное поле `caption_look.font_role`.

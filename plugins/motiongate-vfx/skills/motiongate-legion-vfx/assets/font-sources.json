@@ -26,5 +26,21 @@
     "source": "https://github.com/motiontemplates/385712/tree/9dfbe7d7c6a6d4aa03f6f8e2f2285e631099faae",
     "original_archive_path": "core/fonts/Anton-Regular.ttf",
     "license": "fonts/OFL-Anton.txt"
+  },
+  "fonts/Oswald-Variable.ttf": {
+    "source": "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/oswald/Oswald%5Bwght%5D.ttf",
+    "license": "fonts/Oswald-OFL.txt"
+  },
+  "fonts/PTSerif-Bold.ttf": {
+    "source": "https://raw.githubusercontent.com/google/fonts/4a52c01bf7e368a6348a753bf7204f0a001708d0/ofl/ptserif/PT_Serif-Web-Bold.ttf",
+    "license": "fonts/PT-Serif-OFL.txt"
+  },
+  "ubuntu-700.ttf": {
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ufl/ubuntu/Ubuntu-Bold.ttf",
+    "license": "UFL.txt"
+  },
+  "ubuntu-mono.ttf": {
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ufl/ubuntumono/UbuntuMono-Regular.ttf",
+    "license": "UFL.txt"
   }
 }

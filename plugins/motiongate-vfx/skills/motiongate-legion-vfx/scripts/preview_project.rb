@@ -33,6 +33,15 @@ module MotionGate
     def apply
       timeline = @state.fetch('timeline')
       kind = @data.fetch('kind')
+      if kind == 'graphics-font'
+        target = @data.key?('index') ? indexed(timeline.fetch('effects')) : timeline
+        font = @data.fetch('font')
+        unless font.nil? || PreviewLook::TYPEFACES.key?(font)
+          raise InvalidEdit, 'Выберите шрифт из каталога'
+        end
+        font.nil? ? target.delete('text_font') : target['text_font'] = font
+        return target.equal?(timeline) ? [0, @duration] : target.values_at('start', 'end')
+      end
       if kind == 'legion-brand'
         timeline['legion_brand'] = LegionPreset.brand(@data.fetch('legion_brand'))
         return [0, @duration]
@@ -461,7 +470,7 @@ module MotionGate
                   'look_defaults' => look_defaults(state.fetch('timeline')),
                   'panel_boxes' => panel_boxes(state.fetch('timeline')),
                   'duration' => @sequence.seconds(@sequence.frame_count(state)), 'fps' => @fps, 'chunk_seconds' => CHUNK_SECONDS,
-                  'profiles' => PROFILES, 'legion_reference_preset' => LegionPreset::DEFAULTS, 'legion_brand_options' => LegionPreset::BRAND_OPTIONS, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
+                  'profiles' => PROFILES, 'legion_reference_preset' => LegionPreset::DEFAULTS, 'legion_brand_options' => LegionPreset::BRAND_OPTIONS, 'typefaces' => PreviewLook::FONT_CHOICES, 'rendered' => rendered, 'undo_available' => undo, 'redo_available' => can_redo, 'head_track' => !@head_track.nil? && !@sequence.active?(state),
                   'media' => @sequence.view(state), 'sequence_active' => @sequence.active?(state),
                   'image_generation' => @graphic_assets.generation_available?,
                   'recovered' => @recovered, 'checkpoints' => @store.checkpoints)

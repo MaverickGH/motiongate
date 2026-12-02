@@ -56,6 +56,8 @@ module MotionGate
       if STATIC.key?(path)
         file, media_type = STATIC.fetch(path)
         deliver(request, response, File.join(EDITOR, file), media_type)
+      elsif path.start_with?('/fonts/') && (face = PreviewLook::TYPEFACES[path.delete_prefix('/fonts/')])
+        deliver(request, response, File.join(PreviewLook::ASSETS, face.fetch('file')), 'font/ttf')
       elsif path == '/api/project'
         json(response, 200, @project.state_for_ui.merge('token' => @token))
       elsif %w[/export/timeline.json /export/captions.json].include?(path)

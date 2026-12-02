@@ -71,6 +71,7 @@ function setBusy(value) {
   $('creatorFilterTools').disabled = value || beforeMode;
   $('gradeFields').disabled = value || beforeMode;
   $('capsLookFields').disabled = value || beforeMode;
+  $('graphicsFontTools').disabled = value || beforeMode;
   $('clipTools').disabled = value || beforeMode;
   $('clipInspector').disabled = value || beforeMode;
   $('audioTools').disabled = value || beforeMode;
@@ -122,6 +123,7 @@ function cueFields() {
   const value = $('cue').value;
   highlightCue();
   const cue = value === '' ? null : project.captions[Number(value)];
+  updateCapsSpecimen(cue);
   $('caption').hidden = !cue;
   $('phraseTools').hidden = !cue;
   if (!cue) return;
@@ -2270,6 +2272,7 @@ function focusMarker(effect, slot, edge) {
 function effectFields() {
   const effect = project.timeline.effects[selectedEffect];
   $('effectForm').hidden = !effect;
+  syncGraphicsFont(effect);
   syncFocusFields(effect);
   const metric = effect?.variant === 'editorial-stat';
   $('metricForm').hidden = !metric;
@@ -2713,6 +2716,80 @@ $('creatorFilterForm').addEventListener('submit', event => {
 const defaultCaps = {style:'editorial',font_role:'ubuntu-bold',size:96,bottom:1690,
   text:'#fff9ed',accent:'#ff6559',plate_color:'#0c0e13',plate_alpha:225};
 
+const loadedFaces = new Map();
+let fontEffect = null;
+
+function fillTypefaceMenu(select, inheritLabel = '') {
+  if (select.options.length && select.dataset.inherit === inheritLabel) return;
+  const choices = Object.entries(project.typefaces).map(([id, face]) => option(id, face.label));
+  if (inheritLabel) choices.unshift(option('', inheritLabel));
+  select.replaceChildren(...choices);
+  select.dataset.inherit = inheritLabel;
+}
+
+async function showTypeface(sample, id, words) {
+  const face = project?.typefaces[id];
+  if (!face) return;
+  sample.textContent = words;
+  sample.dataset.font = id;
+  const family = 'MotionGate-' + id;
+  if (!loadedFaces.has(id)) {
+    const font = new FontFace(family, `url("/fonts/${id}")`, {weight: String(face.weight)});
+    loadedFaces.set(id, font.load().then(loaded => document.fonts.add(loaded)));
+  }
+  try {
+    await loadedFaces.get(id);
+    if (sample.dataset.font === id) {
+      sample.style.fontFamily = family;
+      sample.style.fontWeight = face.weight;
+    }
+  } catch {
+    loadedFaces.delete(id);
+    if (sample.dataset.font === id) sample.textContent = 'Не удалось загрузить образец';
+  }
+}
+
+function updateCapsSpecimen(cue) {
+  if (!project) return;
+  const selected = $('cue').value;
+  const text = cue?.text || (selected && project.captions[Number(selected)]?.text);
+  showTypeface($('capsFontSample'), $('capsTypeface').value, text || 'СЪЁМКА КРУПНЫМ ПЛАНОМ');
+}
+
+function updateGraphicsSpecimen() {
+  const local = $('graphicsFontScope').value === 'effect';
+  const effect = local ? project.timeline.effects[selectedEffect] : null;
+  const id = $('graphicsTypeface').value || (local && project.timeline.text_font) || project.look_defaults?.fonts?.display;
+  const text = effect?.title || effect?.url || effect?.nodes?.[0]?.label || 'Заголовок и подпись';
+  showTypeface($('graphicsFontSample'), project.typefaces[id] ? id : 'ubuntu-bold', text);
+}
+
+function syncGraphicsFont(effect) {
+  const scope = $('graphicsFontScope');
+  const selectable = Boolean(effect && effect.type !== 'transition' && effect.variant !== 'source-zoom');
+  scope.querySelector('[value="effect"]').disabled = !selectable;
+  if (!selectable || fontEffect !== selectedEffect) scope.value = selectable ? 'effect' : 'project';
+  fontEffect = selectedEffect;
+  const local = scope.value === 'effect';
+  const select = $('graphicsTypeface');
+  fillTypefaceMenu(select, local ? 'Наследовать шрифт проекта' : 'Использовать шрифт оформления');
+  select.value = (local ? effect : project.timeline).text_font || '';
+  updateGraphicsSpecimen();
+}
+
+$('capsTypeface').addEventListener('change', () => updateCapsSpecimen());
+$('graphicsTypeface').addEventListener('change', updateGraphicsSpecimen);
+$('graphicsFontScope').addEventListener('change', () => syncGraphicsFont(project.timeline.effects[selectedEffect]));
+$('graphicsFontForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const local = $('graphicsFontScope').value === 'effect';
+  const effect = local && project.timeline.effects[selectedEffect];
+  const edit = {kind:'graphics-font', font:$('graphicsTypeface').value || null};
+  if (local) edit.index = selectedEffect;
+  const at = effect && (time < effect.start || time >= effect.end) ? effect.start : time;
+  run(() => commit(edit, at));
+});
+
 let lookScope = '';
 function targetClip() {
   return montageClips.find(clip => clip.id === lookScope);
@@ -2726,7 +2803,7 @@ function capsSettings() {
   const config = project.look_defaults || {};
   const settings = {...defaultCaps,...config.captions};
   if (config.fonts?.caption) settings.font_role = config.fonts.caption;
-  if (!Array.from($('capsLookForm').elements.font_role.options).some(option => option.value === settings.font_role)) {
+  if (!Object.hasOwn(project.typefaces, settings.font_role)) {
     settings.font_role = defaultCaps.font_role;
   }
   for (const key of Object.keys(defaultCaps)) {
@@ -2762,9 +2839,11 @@ function syncLookForms() {
   syncLookPresets();
   const grade = gradeSettings();
   for (const key of Object.keys(neutralGrade)) $('gradeForm').elements[key].value = grade[key] ?? neutralGrade[key];
+  fillTypefaceMenu($('capsTypeface'));
   for (const [key,value] of Object.entries(capsSettings())) {
     $('capsLookForm').elements[key].value = key === 'plate_alpha' ? Math.round(value*100/255) : value;
   }
+  updateCapsSpecimen();
 }
 
 function inTargetClip(at, clip) {

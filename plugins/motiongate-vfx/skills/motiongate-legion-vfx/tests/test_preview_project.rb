@@ -4,6 +4,25 @@ require 'minitest/autorun'
 require_relative '../scripts/preview_project'
 
 class PreviewProjectTest < Minitest::Test
+  def test_graphics_font_inheritance_and_caption_isolation
+    effect = {'type' => 'panel', 'start' => 1.0, 'end' => 2.0}
+    timeline = {'effects' => [effect], 'caption_look' => {'font_role' => 'inter-black'}}
+    edit = lambda do |font, scope = {}|
+      MotionGate::Edit.new({'timeline' => timeline}, {'kind' => 'graphics-font', 'font' => font}.merge(scope), 4).apply
+    end
+    assert_equal [0, 4], edit.call('geist-bold')
+    assert_equal [1.0, 2.0], edit.call('pt-serif-bold', 'index' => 0)
+    assert_equal 'pt-serif-bold', effect.fetch('text_font')
+    assert_raises(MotionGate::InvalidEdit) { edit.call('anton', 'index' => 0) }
+    assert_raises(MotionGate::InvalidEdit) { edit.call('inter-bold', 'index' => -1) }
+    edit.call(nil, 'index' => 0)
+    refute effect.key?('text_font')
+    assert_equal 'geist-bold', timeline.fetch('text_font')
+    edit.call(nil)
+    refute timeline.key?('text_font')
+    assert_equal 'inter-black', timeline.dig('caption_look', 'font_role')
+  end
+
   def test_cue_correction_retains_original_keyframes
     state = {'timeline' => {}, 'captions' => [{'start' => 1, 'end' => 2,
       'words' => [{'start' => 1, 'end' => 1.4, 'text' => 'ЭТО —'}, {'start' => 1.4, 'end' => 2, 'text' => 'ВИДЕО'}]}]}
